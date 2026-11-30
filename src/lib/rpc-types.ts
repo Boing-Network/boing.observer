@@ -151,6 +151,11 @@ export interface Block {
    * Each entry is a JSON number, or a decimal string above 2^53-1 (u128). Omitted when no tx tipped.
    */
   priority_tips?: Array<string | number>;
+  /**
+   * Optional per-transaction declared gas limits (u64, same order as `transactions`; `0` = the network
+   * default). Signed by each sender; omitted when no tx declared one. Numbers, or decimal strings above 2^53-1.
+   */
+  gas_limits?: Array<string | number>;
 }
 
 /** Result of `boing_getSyncState` (committed tip; head vs finalized may diverge in future). */

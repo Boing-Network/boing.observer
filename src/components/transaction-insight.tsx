@@ -906,6 +906,7 @@ export function TransactionInsight({
   visualScale = "standard",
   blockPlacement,
   priorityTip,
+  gasLimit,
   blockHeight,
   embedded = false,
 }: {
@@ -920,6 +921,8 @@ export function TransactionInsight({
   blockPlacement?: { height: number; txIndex: number };
   /** Optional priority tip this tx paid (ledger units; from the block's `priority_tips`). */
   priorityTip?: bigint | null;
+  /** Optional gas limit the sender declared (from the block's `gas_limits`; absent = network default). */
+  gasLimit?: bigint | null;
   /** Height of the enclosing block when rendered inside a block page (native amount unit). */
   blockHeight?: number;
   /** Nested under a group row: skip outer glass card + anchor id (parent owns `#tx-N`). */
@@ -1075,6 +1078,13 @@ export function TransactionInsight({
                 {formatPriorityTip(priorityTip, txHeight, network)} BOING
               </span>{" "}
               (optional, paid on top of the network fee)
+            </p>
+          ) : null}
+          {gasLimit != null && gasLimit > BigInt(0) ? (
+            <p className="text-xs text-[var(--text-muted)]" data-testid="declared-gas-limit">
+              Gas limit{" "}
+              <span className="font-mono text-[var(--text-secondary)]">{gasLimit.toLocaleString("en-US")}</span>{" "}
+              (declared and signed by the sender)
             </p>
           ) : null}
         </div>

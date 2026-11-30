@@ -43,6 +43,7 @@ export interface ChainMetadata {
     address_format?: string;
     tx_signing_domain?: string;
     priority_tip_signing_domain?: string;
+    gas_limit_signing_domain?: string;
     golden_vectors?: string;
     encoding_spec?: string;
   };
