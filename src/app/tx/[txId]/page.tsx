@@ -12,7 +12,7 @@ import { explorerAssetHref } from "@/lib/explorer-href";
 import { isHex64, normalizeHex64, toPrefixedHex64 } from "@/lib/rpc-types";
 import { getFriendlyRpcErrorMessage } from "@/lib/rpc-status";
 import { useNativeUnitConfig } from "@/hooks/use-native-unit-config";
-import { txPriorityTip } from "@/lib/block-normalize";
+import { txGasLimit, txPriorityTip } from "@/lib/block-normalize";
 import { CopyButton } from "@/components/copy-button";
 import { ExplorerCrumbs } from "@/components/explorer-crumbs";
 import { TransactionInsight } from "@/components/transaction-insight";
@@ -220,6 +220,7 @@ export default function TransactionByIdPage() {
           visualScale="featured"
           blockPlacement={{ height, txIndex }}
           priorityTip={txPriorityTip(block, txIndex, tx as { priority_tip?: unknown })}
+          gasLimit={txGasLimit(block, txIndex)}
         />
         </section>
       ) : null}
