@@ -30,6 +30,10 @@ describe("genesis accounts", () => {
     expect(d.name).toContain("month 36");
   });
 
+  it("describes the operations account", () => {
+    expect(describeLabel("operations").name).toBe("Operations");
+  });
+
   it("falls back to a readable name for unknown labels", () => {
     expect(describeLabel("ecosystem_fund").name).toBe("Ecosystem fund");
   });

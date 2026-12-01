@@ -89,7 +89,11 @@ function GenesisRow({ g, live }: { g: GenesisAccount; live: Live | undefined }) 
   } else if (live) {
     balance = live.balanceBase == null ? "—" : `${formatBoingBase(live.balanceBase, 2)} BOING`;
     const whole = live.balanceBase == null ? BigInt(0) : live.balanceBase / BASE_UNITS_PER_BOING;
-    state = STATE_TEXT[genesisAccountState(g, { nonce: live.nonce, balanceBoing: whole })];
+    const st = genesisAccountState(g, { nonce: live.nonce, balanceBoing: whole });
+    state =
+      st === "moved" && g.group === "team"
+        ? { text: "Has sent transactions (locking into vesting is expected; check the account history)", cls: "text-amber-300" }
+        : STATE_TEXT[st];
   }
   return (
     <tr className="border-t border-[var(--border-color)] align-top">

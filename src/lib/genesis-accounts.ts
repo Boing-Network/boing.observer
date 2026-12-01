@@ -48,7 +48,7 @@ export function describeLabel(label: string): Pick<GenesisAccount, "group" | "na
       group: "team",
       name: `Team (${team[1]}), tranche unlocking at month ${month}`,
       unlockMonth: month,
-      note: `Team tokens vest by custody: this account may be spent only from month ${month} after genesis. Anyone can check it stays untouched until then.`,
+      note: `This tranche may be spent only from month ${month} after genesis. The team plans to lock it on chain with native vesting right after launch, which moves it into the vesting escrow.`,
     };
   }
   switch (label) {
@@ -58,6 +58,8 @@ export function describeLabel(label: string): Pick<GenesisAccount, "group" | "na
       return { group: "reserve", name: "Staking reserve", unlockMonth: null, note: "Held offline by two custodians." };
     case "treasury":
       return { group: "treasury", name: "Treasury", unlockMonth: null, note: "Held offline by two custodians. Receives 100% of gas fees during the beta; pays for audits, infrastructure and bounty top-ups." };
+    case "operations":
+      return { group: "treasury", name: "Operations", unlockMonth: null, note: "1% carved from the treasury for running costs (infrastructure and day-to-day operations)." };
     case "community_quests":
       return { group: "community", name: "Community: quests", unlockMonth: null, note: "Quest and campaign rewards." };
     case "community_bug_bounty":

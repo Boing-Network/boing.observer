@@ -27,11 +27,11 @@ export default function GenesisPage() {
       <header className="space-y-2">
         <h1 className="font-display text-2xl font-bold text-[var(--text-primary)]">Genesis accounts</h1>
         <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
-          Every BOING that exists at mainnet beta genesis sits in one of these accounts. The split is 50% staking
-          reserve, 20% treasury, 15% community and 15% team. Team tokens vest by custody, not by an on-chain lock: each
-          team member&apos;s share is split into three accounts that may be spent only from month 24, 36 and 48 after
-          genesis. This page compares each account with its genesis allocation, so anyone can check that nothing moves
-          early.
+          Every BOING that exists at mainnet beta genesis sits in one of these accounts: the staking reserve, the
+          treasury and operations, the community pots and the team tranches. Each team member&apos;s share is split
+          into three accounts that may be spent only from month 24, 36 and 48 after genesis, and the team plans to lock
+          them on chain with native vesting right after launch. This page compares each account with its genesis
+          allocation, so anyone can check where the BOING goes.
         </p>
       </header>
       <GenesisAccountsPanel />
