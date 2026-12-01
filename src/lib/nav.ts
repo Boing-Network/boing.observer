@@ -23,6 +23,7 @@ export const NAV_GROUPS: readonly NavGroup[] = [
       { href: "/about", label: "About" },
       { href: "/qa", label: "Quality Gate", exact: true },
       { href: "/qa/rules", label: "Gate rules" },
+      { href: "/genesis", label: "Genesis accounts" },
     ],
   },
   {

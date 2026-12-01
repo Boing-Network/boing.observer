@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useNetwork } from "@/context/network-context";
+import { GenesisAccountTag } from "@/components/genesis-account-tag";
 import { fetchAccount } from "@/lib/rpc-methods";
 import { explorerAssetHref } from "@/lib/explorer-href";
 import type { Account } from "@/lib/rpc-types";
@@ -259,6 +260,7 @@ export function AddressExplorerView({ variant }: { variant: "account" | "asset" 
                 </span>
               )}
               {variant === "account" ? <BoingNameTag address={address} network={network} /> : null}
+              {variant === "account" ? <GenesisAccountTag address={address} network={network} /> : null}
             </div>
             {identityLabel && identityLabel !== title ? (
               <p className="sr-only">
