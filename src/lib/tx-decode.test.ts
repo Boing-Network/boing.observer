@@ -254,3 +254,61 @@ describe("LP vault v2 (real testnet txs)", () => {
     expect(wd).toEqual([{ kind: "withdraw", shares: BigInt(20), minA: BigInt(19), minB: BigInt(18) }]);
   });
 });
+
+describe("wrapped-boing (wBOING) and lp-vault-v3", () => {
+  const WBOING = "77".repeat(32);
+  const wCtx: DecodeContext = {
+    interfaceId: "wrapped-boing",
+    tokens: { [WBOING]: { symbol: "wBOING", name: "Wrapped BOING", decimals: 18 } },
+    pools: {},
+    labels: { [WBOING]: "Wrapped BOING (wBOING)" },
+  };
+
+  it("decodes deposit, withdraw, withdraw_to, and withdraw_all", () => {
+    const dep = decodeContractCall({ contract: WBOING, calldata: `0x${word(BigInt(0x20))}`, interfaceId: "wrapped-boing" })!;
+    expect(dep.fn.name).toBe("deposit");
+    expect(segmentsToText(describeDecodedCall(dep, { sender: SIGNER, receipt: { success: true }, ctx: wCtx }).headline)).toBe(
+      "Wrapped native BOING into wBOING",
+    );
+
+    const wd = decodeContractCall({
+      contract: WBOING,
+      calldata: `0x${word(BigInt(0x21))}${word(BigInt("1500000000000000000"))}`,
+      interfaceId: "wrapped-boing",
+    })!;
+    expect(wd.fn.name).toBe("withdraw");
+    expect(segmentsToText(describeDecodedCall(wd, { sender: SIGNER, receipt: { success: true }, ctx: wCtx }).headline)).toBe(
+      "Unwrapped 1.5 wBOING to native BOING",
+    );
+
+    const recipient = "ab".repeat(32);
+    const wdTo = decodeContractCall({
+      contract: WBOING,
+      calldata: `0x${word(BigInt(0x22))}${word(BigInt("2000000000000000000"))}${recipient}`,
+      interfaceId: "wrapped-boing",
+    })!;
+    expect(wdTo.fn.name).toBe("withdraw_to");
+    expect(segmentsToText(describeDecodedCall(wdTo, { sender: SIGNER, receipt: { success: true }, ctx: wCtx }).headline)).toMatch(
+      /^Unwrapped 2 wBOING to native BOING → 0xababab…abab$/,
+    );
+
+    const wdAll = decodeContractCall({ contract: WBOING, calldata: `0x${word(BigInt(0x23))}`, interfaceId: "wrapped-boing" })!;
+    expect(wdAll.fn.name).toBe("withdraw_all");
+    expect(segmentsToText(describeDecodedCall(wdAll, { sender: SIGNER, receipt: { success: true }, ctx: wCtx }).headline)).toBe(
+      "Unwrapped all wBOING to native BOING",
+    );
+  });
+
+  it("decodes lp-vault-v3 deposit identically to lp-vault-v2", () => {
+    const { calldata } = vaultCall("105");
+    const c = decodeContractCall({ contract: VAULT, calldata, interfaceId: "lp-vault-v3" })!;
+    expect(c.fn.name).toBe("deposit");
+    const d = describeDecodedCall(c, {
+      sender: SIGNER,
+      receipt: vaultBlocks["105"]!.receipts[0] as never,
+      ctx: { ...vaultCtx(true), interfaceId: "lp-vault-v3" },
+    });
+    expect(d.kind).toBe("vault_deposit");
+    expect(segmentsToText(d.headline)).toBe("Deposited into vault: 50 USDC + 50 BOING, minted 49 vault shares");
+  });
+});

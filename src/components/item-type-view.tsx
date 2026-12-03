@@ -12,6 +12,7 @@ type ItemInfo = {
   contract: string;
   itemId: string;
   isReference: boolean;
+  soulbound?: boolean;
   totalSupply?: string;
   metadataHash?: string;
   admin?: string;
@@ -69,14 +70,27 @@ export function ItemTypeView() {
   return (
     <div className="mx-auto max-w-4xl space-y-6 px-4 py-8">
       <div>
-        <p className="text-xs uppercase tracking-wide text-[var(--text-muted)]">Game item type</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="text-xs uppercase tracking-wide text-[var(--text-muted)]">
+            {info?.soulbound ? "Soulbound item type" : "Game item type"}
+          </p>
+          {info?.soulbound ? (
+            <span className="rounded border border-boing-violet/40 bg-boing-violet/15 px-2 py-0.5 text-[11px] font-medium text-boing-violet-light">
+              Non-transferable
+            </span>
+          ) : null}
+        </div>
         <h1 className="font-display text-2xl font-semibold text-[var(--text-primary)]">Item #{itemId}</h1>
         <p className="mt-1 text-sm text-[var(--text-secondary)]">
           In item collection{" "}
           <Link href={explorerAssetHref(contract, network)} className="font-mono text-network-cyan hover:underline">
             {shortenHash(contract)}
           </Link>{" "}
-          (Boing reference multi-token: every holder of item #{itemId} holds the same item; balances are quantities).
+          (
+          {info?.soulbound
+            ? `Boing reference soulbound items: item #${itemId} is account-bound to holders and cannot be transferred between accounts.`
+            : `Boing reference multi-token: every holder of item #${itemId} holds the same item; balances are quantities.`}
+          ).
         </p>
       </div>
 

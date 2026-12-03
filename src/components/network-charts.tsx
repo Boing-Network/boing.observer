@@ -20,9 +20,10 @@ import {
   intervalAxisScale,
 } from "@/lib/block-economics";
 import { blockValueSeries, blockValueTooltip, compactBoingAxis, type BlockValuePoint } from "@/lib/chart-native";
+import { RpcDownNotice } from "@/components/loading-states";
 
 export function NetworkCharts() {
-  const { sliceBlocks, loading, error } = useHomeChainData();
+  const { sliceBlocks, loading, error, refresh } = useHomeChainData();
   const blocks = sliceBlocks(HOME_BLOCK_WINDOW);
 
   const { rows } = useMemo(() => analyzeBlockEconomics(blocks), [blocks]);
@@ -47,9 +48,7 @@ export function NetworkCharts() {
   if (error && rows.length === 0 && !loading) {
     return (
       <div className="py-2" role="region" aria-label="Network charts">
-        <div className="glass-card border-amber-500/30 bg-amber-950/20 p-4 text-sm text-amber-200" role="alert">
-          {error}
-        </div>
+        <RpcDownNotice message={error} onRetry={refresh} />
       </div>
     );
   }

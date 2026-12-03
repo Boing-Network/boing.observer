@@ -184,4 +184,53 @@ test.describe("Explorer account & transaction flows", () => {
     });
     await expect(page.getByRole("link", { name: /Install Boing Express/i })).toBeVisible();
   });
+
+  test("home shows live chain_native totals and /qa reflects live reward_per_counted_vote config", async ({ page }) => {
+    await installMinimalRpcMocks(page, {
+      boing_chainHeight: () => 5,
+      boing_getNetworkInfo: () => ({
+        head_height: 5,
+        native_currency: { symbol: "BOING", decimals: 18, base_units_from_height: 1050 },
+        chain_native: {
+          account_count: 42,
+          total_balance: "1000",
+          total_stake: "250",
+          total_native_held: "1250",
+          as_of_height: 5,
+        },
+        rpc: { not_available_note: "Circulating schedule is external to live ledger totals." },
+        end_user: {},
+      }),
+      boing_qaPoolConfig: () => ({
+        max_pending_items: 20,
+        max_pending_per_deployer: 2,
+        review_window_secs: 604800,
+        review_window_blocks: 302400,
+        quorum_fraction: 0.5,
+        allow_threshold_fraction: 0.66,
+        reject_threshold_fraction: 0.34,
+        default_on_expiry: "reject",
+        dev_open_voting: true,
+        public_membership: true,
+        administrator_count: 3,
+        accepts_new_pending: true,
+        pending_count: 0,
+        reward_per_counted_vote: "2500000000000000000",
+        min_voter_stake: "10000000000000000000",
+        min_quorum_votes: 5,
+        pay_abstain: false,
+        source: "governance",
+      }),
+      boing_qaPoolList: () => ({ items: [] }),
+    });
+
+    await page.goto("/");
+    await expect(page.getByText(/Circulating schedule is external/i)).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText(/42/)).toBeVisible();
+
+    await page.goto("/qa");
+    await expect(page.getByText("2.5 BOING", { exact: true })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText(/earn 2\.5 BOING per counted vote/i).first()).toBeVisible();
+    await expect(page.getByText(/Abstain votes do not pay rewards/i).first()).toBeVisible();
+  });
 });

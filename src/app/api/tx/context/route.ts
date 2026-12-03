@@ -130,8 +130,8 @@ export async function GET(req: NextRequest) {
     }
 
     const call = createRpcCaller(network);
-    // LP vault v2: the pool and token pair live in the vault's own storage.
-    if (contract && out.contract?.interfaceId === "lp-vault-v2") {
+    // LP vault v2 / v3: the pool and token pair live in the vault's own storage (slots 0xe2..0xe4).
+    if (contract && (out.contract?.interfaceId === "lp-vault-v2" || out.contract?.interfaceId === "lp-vault-v3")) {
       try {
         const v = await fetchVaultMeta(network, contract, call);
         if (v) out.vaults[contract] = v;

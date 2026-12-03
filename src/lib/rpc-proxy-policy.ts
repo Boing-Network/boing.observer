@@ -70,7 +70,11 @@ export const ALLOWED_RPC_METHODS: ReadonlySet<string> = new Set([
   "boing_listSmtBlobSampleOffers",
   "boing_listBlobSampleServeChallenges",
   "boing_getBlobSampleServeChallenge",
+  "boing_getBlobDasLightClientBatch",
+  "boing_getBlobDasSample",
   "boing_getBlobDasSuccinctProofPlan",
+  "boing_quoteBlobSampleSettle",
+  "boing_verifyBlobDasSuccinctProof",
 ]);
 
 /** Methods that are too heavy or side-effecting to multiply inside a JSON-RPC batch. */

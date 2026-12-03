@@ -1,4 +1,4 @@
-﻿import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import * as sdk from '@boing-network/boing-sdk';
 import * as local from './reference-multi-token';
 
@@ -24,6 +24,11 @@ describe('referenceMultiToken matches @boing-network/boing-sdk', () => {
     expect(local.REFERENCE_MULTI_TOKEN_RUNTIME_HEX).toBe(bare(sdk.DEFAULT_REFERENCE_MULTI_TOKEN_RUNTIME_BYTECODE_HEX));
     expect(local.isReferenceMultiTokenBytecode(sdk.DEFAULT_REFERENCE_MULTI_TOKEN_RUNTIME_BYTECODE_HEX)).toBe(true);
     expect(sdk.isReferenceMultiTokenBytecode(local.REFERENCE_MULTI_TOKEN_RUNTIME_HEX)).toBe(true);
+    expect(local.REFERENCE_SOULBOUND_ITEMS_RUNTIME_HEX).toBe(bare(sdk.DEFAULT_REFERENCE_SOULBOUND_ITEMS_RUNTIME_BYTECODE_HEX));
+    expect(local.isReferenceSoulboundItemsBytecode(sdk.DEFAULT_REFERENCE_SOULBOUND_ITEMS_RUNTIME_BYTECODE_HEX)).toBe(true);
+    expect(sdk.isReferenceSoulboundItemsBytecode(local.REFERENCE_SOULBOUND_ITEMS_RUNTIME_HEX)).toBe(true);
+    expect(local.SELECTOR_MT_BURN).toBe(sdk.SELECTOR_MT_BURN);
+    expect(local.SELECTOR_MT_SOULBOUND).toBe(sdk.SELECTOR_MT_SOULBOUND);
   });
 
   it('storage keys and calldata encoders', () => {
@@ -33,6 +38,8 @@ describe('referenceMultiToken matches @boing-network/boing-sdk', () => {
     expect(bare(local.multiTokenSupplyStorageKey(7n))).toBe(bare(sdk.multiTokenSupplyStorageKey(7n)));
     expect(bare(local.multiTokenMetadataStorageKey(7n))).toBe(bare(sdk.multiTokenMetadataStorageKey(7n)));
     expect(local.encodeMultiTokenTransferCalldata(b, 7n, 3n)).toEqual(sdk.encodeMultiTokenTransferCalldata(b, 7n, 3n));
+    expect(local.encodeMultiTokenBurnCalldata(a, 7n, 3n)).toEqual(sdk.encodeMultiTokenBurnCalldata(a, 7n, 3n));
+    expect(local.encodeMultiTokenSoulboundCalldata()).toEqual(sdk.encodeMultiTokenSoulboundCalldata());
     const entries = [
       { itemId: 1n, amount: 2n },
       { itemId: 9n, amount: 5n },

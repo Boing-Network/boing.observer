@@ -5,6 +5,15 @@ function withNetwork(path: string, network: string): string {
   return `${path}${sep}network=${encodeURIComponent(network)}`;
 }
 
+/**
+ * Top-level explorer route helper. Keeps default `testnet` URLs clean (`/tools`, `/qa`)
+ * and appends `?network=mainnet` when browsing mainnet.
+ */
+export function explorerPathHref(path: string, network: string): string {
+  const clean = path.startsWith("/") ? path : `/${path}`;
+  return network === "mainnet" ? withNetwork(clean, "mainnet") : clean;
+}
+
 /** Primary explorer URL for any 32-byte on-chain address (EOA, contract, token, NFT). */
 export function explorerAssetHref(addressHex64: string, network: string): string {
   const h = normalizeHex64(addressHex64);

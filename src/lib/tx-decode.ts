@@ -135,7 +135,7 @@ export function decodeContractCall(input: {
   else if (input.isPool) candidates = [...POOL_FAMILIES];
 
   for (const id of candidates) {
-    if (id === "multi-token" && (sel === 0x24 || sel === 0x25)) {
+    if ((id === "multi-token" && (sel === 0x24 || sel === 0x25)) || (id === "soulbound-items" && sel === 0x24)) {
       const d = decodeMultiTokenCalldata(`0x${words.join("")}`);
       if (d && (d.kind === "mint_batch" || d.kind === "transfer_batch")) {
         return {
@@ -670,6 +670,52 @@ function describeToken(call: DecodedCall, sender: string, receipt: ReceiptLike, 
       const headline = [t(failed ? "Attempted initial mint of " : ok ? "Minted initial supply of " : "Mint initial supply of "), ...amountTok(amount, token, ctx), t(" to "), acct(to, ctx)];
       return { kind: "mint", title: "Initial mint", headline, rows: [tokRow, { label: "Amount", value: amountTok(amount, token, ctx) }, { label: "Minted to", value: [acct(to, ctx)] }, { label: "Admin (signer)", value: [acct(sender, ctx)] }], failed };
     }
+    case "deposit": {
+      const headline = [t(failed ? "Attempted to wrap native BOING into " : ok ? "Wrapped native BOING into " : "Wrap native BOING into "), tok(token, ctx)];
+      return {
+        kind: "call",
+        title: "Wrap BOING",
+        headline,
+        rows: [tokRow, { label: "Recipient (signer)", value: [acct(sender, ctx)] }],
+        failed,
+      };
+    }
+    case "withdraw": {
+      const headline = [t(failed ? "Attempted to unwrap " : ok ? "Unwrapped " : "Unwrap "), ...amountTok(amount, token, ctx), t(" to native BOING")];
+      return {
+        kind: "call",
+        title: "Unwrap wBOING",
+        headline,
+        rows: [tokRow, { label: "Amount", value: amountTok(amount, token, ctx) }, { label: "Holder (signer)", value: [acct(sender, ctx)] }],
+        failed,
+      };
+    }
+    case "withdraw_to": {
+      const recipient = argAcct(call, "recipient");
+      const headline = [
+        t(failed ? "Attempted to unwrap " : ok ? "Unwrapped " : "Unwrap "),
+        ...amountTok(amount, token, ctx),
+        t(" to native BOING"),
+        ...(recipient ? [t(" → "), acct(recipient, ctx)] : []),
+      ];
+      const rows: DetailRow[] = [
+        tokRow,
+        { label: "Amount", value: amountTok(amount, token, ctx) },
+        { label: "Holder (signer)", value: [acct(sender, ctx)] },
+      ];
+      if (recipient) rows.push({ label: "Recipient", value: [acct(recipient, ctx)] });
+      return { kind: "call", title: "Unwrap wBOING", headline, rows, failed };
+    }
+    case "withdraw_all": {
+      const headline = [t(failed ? "Attempted to unwrap all " : ok ? "Unwrapped all " : "Unwrap all "), tok(token, ctx), t(" to native BOING")];
+      return {
+        kind: "call",
+        title: "Unwrap all wBOING",
+        headline,
+        rows: [tokRow, { label: "Holder (signer)", value: [acct(sender, ctx)] }],
+        failed,
+      };
+    }
     default:
       return null;
   }
@@ -768,12 +814,31 @@ function describeMultiToken(call: DecodedCall, sender: string, receipt: ReceiptL
         failed,
       };
     }
+    case "burn": {
+      const from = arg("from")?.account;
+      const id = arg("item_id")?.value;
+      const amount = arg("amount")?.value;
+      if (!from || id == null || amount == null) return null;
+      return {
+        kind: "call",
+        title: "Burn soulbound items",
+        headline: [t(verb("Burned", "Burn")), qty(amount), t(" × "), item(id), t(" from "), acct(from, ctx)],
+        rows: [
+          coll,
+          { label: "Item", value: [item(id)] },
+          { label: "Quantity", value: [qty(amount)] },
+          { label: "From", value: [acct(from, ctx)] },
+          { label: "Caller (signer)", value: [acct(sender, ctx)] },
+        ],
+        failed,
+      };
+    }
     default:
       return null;
   }
 }
 
-const FUNGIBLE_IFACES = new Set(["fungible-v1", "fungible-v2", "fungible-secured", "lp-share-token"]);
+const FUNGIBLE_IFACES = new Set(["fungible-v1", "fungible-v2", "fungible-secured", "lp-share-token", "wrapped-boing"]);
 
 /** Turn a decoded call (+ receipt) into a headline and detail rows. Always returns something for a decoded call. */
 export function describeDecodedCall(
@@ -792,11 +857,11 @@ export function describeDecodedCall(
       return describeLiquidity(effective, sender, receipt, ctx);
     }
   }
-  if (call.interfaceId === "lp-vault-v2") {
+  if (call.interfaceId === "lp-vault-v2" || call.interfaceId === "lp-vault-v3") {
     const d = describeVault(call, sender, receipt, ctx);
     if (d) return d;
   }
-  if (call.interfaceId === "multi-token") {
+  if (call.interfaceId === "multi-token" || call.interfaceId === "soulbound-items") {
     const d = describeMultiToken(call, sender, receipt, ctx);
     if (d) return d;
   }

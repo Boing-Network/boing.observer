@@ -251,12 +251,14 @@ export function QaReviewerSessionPanel({
   onSignOut,
   onConnectWallet,
   onSwitchChain,
+  rewardSummary,
 }: {
   session: QaReviewerSession;
   onSignIn: (voterHex: string) => void;
   onSignOut: () => void;
   onConnectWallet: () => Promise<void>;
   onSwitchChain: () => Promise<void>;
+  rewardSummary?: string;
 }) {
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -299,9 +301,9 @@ export function QaReviewerSessionPanel({
         </div>
         {session.viaWallet ? (
           <p className="text-xs text-[var(--text-muted)]">
-            Counted Allow/Reject votes earn a protocol treasury reward (typically 1 BOING) when the
-            signed vote is included. Abstain does not pay by default. Votes spend a small amount of
-            gas — use the{" "}
+            {rewardSummary ??
+              "Counted Allow/Reject votes follow this network's live QA pool reward policy when the signed vote is included."}{" "}
+            Votes spend a small amount of gas — use the{" "}
             <a href={NETWORK_FAUCET_URL} target="_blank" rel="noopener noreferrer" className="text-network-cyan hover:underline">
               testnet faucet
             </a>{" "}
@@ -310,8 +312,7 @@ export function QaReviewerSessionPanel({
         ) : (
           <p className="text-xs text-[var(--text-muted)]">
             Unsigned votes are recorded on the Boing Quality Gate pool when the node accepts them.
-            Treasury rewards are paid for signed votes, so connect Boing Express to vote on-chain
-            and earn them.
+            Signed votes follow this network&apos;s on-chain reward rules — connect Boing Express to vote on-chain.
           </p>
         )}
         {session.chainMismatch ? (
@@ -384,10 +385,14 @@ export function QaReviewerSessionPanel({
   );
 }
 
-function noteFromOutcome(outcome: string | undefined, mempool: boolean | undefined, rewarded: boolean): string {
-  const pay = rewarded
-    ? " Counted Allow/Reject votes earn treasury rewards when included."
-    : " Treasury rewards are paid for signed votes.";
+function noteFromOutcome(
+  outcome: string | undefined,
+  mempool: boolean | undefined,
+  rewardSummary?: string,
+): string {
+  const pay = rewardSummary
+    ? ` ${rewardSummary}`
+    : " Vote payouts follow the node's live QA pool config.";
   if (outcome === "allow") {
     return (mempool ? "Approved — deploy admitted to the mempool." : "Approved.") + pay;
   }
@@ -402,14 +407,16 @@ async function submitSignedVoteViaWallet(
   network: NetworkId,
   voterHex: string,
   txHash: string,
-  vote: VoteKind
+  vote: VoteKind,
+  rewardSummary?: string,
 ): Promise<{ note: string }> {
   await ensureWalletChain(provider, network);
   const tx = qaPoolVoteTxRequest(txHash, vote);
   try {
     const hash = await walletSendTransaction(provider, tx);
+    const pay = rewardSummary ? ` ${rewardSummary}` : "";
     return {
-      note: `Vote submitted (${hash.slice(0, 12)}…). Counted Allow/Reject votes earn treasury rewards when included.`,
+      note: `Vote submitted (${hash.slice(0, 12)}…).${pay}`,
     };
   } catch (sendErr) {
     if (isWalletUserRejected(sendErr) || isQaPoolVoteUnsupported(sendErr)) throw sendErr;
@@ -438,7 +445,7 @@ async function submitSignedVoteViaWallet(
         { code: data.code, data: data.data, httpStatus: res.status, method: "boing_qaPoolVote" },
       );
     }
-    return { note: noteFromOutcome(data.result?.outcome, data.result?.mempool, true) };
+    return { note: noteFromOutcome(data.result?.outcome, data.result?.mempool, rewardSummary) };
   }
 }
 
@@ -447,11 +454,13 @@ export function QaReviewerVoteButtons({
   txHash,
   session,
   onVoted,
+  rewardSummary,
 }: {
   network: NetworkId;
   txHash: string;
   session: QaReviewerSession;
   onVoted: () => void;
+  rewardSummary?: string;
 }) {
   const [busy, setBusy] = useState<VoteKind | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -474,7 +483,8 @@ export function QaReviewerVoteButtons({
           network,
           session.voterHex,
           txHash,
-          vote
+          vote,
+          rewardSummary,
         );
         setNote(next);
         onVoted();

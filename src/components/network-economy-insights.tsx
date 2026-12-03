@@ -360,9 +360,10 @@ export function NetworkEconomyInsights() {
       </div>
 
       <aside className="rounded-lg border border-[var(--border-color)] bg-boing-navy-mid/40 px-4 py-3 text-xs text-[var(--text-muted)]">
-        <strong className="text-[var(--text-secondary)]">TVL &amp; APY:</strong> Network-wide staked supply and reward
-        rate are not on this RPC. See the <strong className="text-[var(--text-secondary)]">Chain tip &amp; supply context</strong>{" "}
-        section for circulation / total supply, and use account lookup for per-address stake.
+        <strong className="text-[var(--text-secondary)]">Supply &amp; APY:</strong> Committed chain-wide balances and
+        bonded stake appear under <strong className="text-[var(--text-secondary)]">Chain tip &amp; supply context</strong>{" "}
+        above when reported by the node. Protocol staking APY is not exposed on RPC; use account lookup for per-address
+        stake.
       </aside>
     </div>
   );

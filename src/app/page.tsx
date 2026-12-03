@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { explorerAccountHref, explorerBlockHashHref, explorerBlockHeightHref } from "@/lib/explorer-href";
+import { explorerAccountHref, explorerBlockHashHref, explorerBlockHeightHref, explorerPathHref } from "@/lib/explorer-href";
 import { useNetwork } from "@/context/network-context";
 import { HomeChainDataProvider, useHomeChainData } from "@/context/home-chain-data";
 import { SearchBar } from "@/components/search-bar";
@@ -179,7 +179,8 @@ function LatestBlocksSection() {
 }
 
 function HomePageBody() {
-  const { error } = useHomeChainData();
+  const { network } = useNetwork();
+  const { error, refresh } = useHomeChainData();
 
   return (
     <div className="space-y-8">
@@ -193,11 +194,11 @@ function HomePageBody() {
         </div>
         <p className="mt-4 max-w-2xl text-[var(--text-secondary)]">
           {BRAND.observerBoundary} Accounts, blocks, and transactions stay readable here.{" "}
-          <Link href="/tokens" className="text-network-cyan hover:underline">
+          <Link href={explorerPathHref("/tokens", network)} className="text-network-cyan hover:underline">
             Token index
           </Link>
           {" · "}
-          <Link href="/tools" className="text-network-cyan hover:underline">
+          <Link href={explorerPathHref("/tools", network)} className="text-network-cyan hover:underline">
             Tools
           </Link>
           {" · "}
@@ -213,7 +214,7 @@ function HomePageBody() {
         </p>
         <p className="mt-3 max-w-2xl text-sm leading-relaxed text-[var(--text-secondary)]">
           {BRAND.qualityGateSummary} {BRAND.transparentDefault}{" "}
-          <Link href="/qa" className="text-network-cyan hover:underline">
+          <Link href={explorerPathHref("/qa", network)} className="text-network-cyan hover:underline">
             {BRAND.qualityGateName}
           </Link>
           .
@@ -224,8 +225,11 @@ function HomePageBody() {
       </section>
 
       {error && (
-        <div className="glass-card border-amber-500/40 bg-amber-950/20 p-4 text-amber-200" role="alert">
-          {error}
+        <div className="glass-card flex flex-wrap items-center justify-between gap-3 border-amber-500/40 bg-amber-950/20 p-4 text-amber-200" role="alert">
+          <span>{error}</span>
+          <button type="button" onClick={refresh} className="text-sm font-medium text-network-cyan hover:underline">
+            Retry
+          </button>
         </div>
       )}
 

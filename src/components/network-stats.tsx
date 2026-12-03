@@ -54,7 +54,7 @@ function StatCard({
 
 export function NetworkStats() {
   const { network } = useNetwork();
-  const { tipHeight, sliceBlocks, loading, error } = useHomeChainData();
+  const { tipHeight, sliceBlocks, loading, error, refresh } = useHomeChainData();
 
   const stats = useMemo((): NetworkStatsData | null => {
     if (tipHeight == null) return null;
@@ -64,7 +64,7 @@ export function NetworkStats() {
   if (error && !stats) {
     return (
       <div className="py-2" role="region" aria-label="Network statistics">
-        <RpcDownNotice message={error} />
+        <RpcDownNotice message={error} onRetry={refresh} />
       </div>
     );
   }

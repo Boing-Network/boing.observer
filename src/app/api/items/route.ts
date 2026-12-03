@@ -8,6 +8,7 @@ import {
   REF_MT_ADMIN_KEY_HEX,
   contractCodeHexFromRpc,
   isReferenceMultiTokenBytecode,
+  isReferenceSoulboundItemsBytecode,
   multiTokenAmountFromStorageWord,
   multiTokenBalanceStorageKey,
   multiTokenMetadataStorageKey,
@@ -157,9 +158,11 @@ export async function GET(req: NextRequest) {
       rpc("boing_getContractStorage", [`0x${c}`, `0x${key}`]);
 
     const code = await rpc("boing_getContractCode", [`0x${contract}`]);
-    const isReference = isReferenceMultiTokenBytecode(contractCodeHexFromRpc(code));
+    const codeHex = contractCodeHexFromRpc(code);
+    const isSoulbound = isReferenceSoulboundItemsBytecode(codeHex);
+    const isReference = isReferenceMultiTokenBytecode(codeHex) || isSoulbound;
     if (!isReference) {
-      return json({ contract, itemId: itemId.toString(), isReference: false, network }, 200);
+      return json({ contract, itemId: itemId.toString(), isReference: false, soulbound: false, network }, 200);
     }
     const account = hex64(sp.get("account"));
     const [supply, meta, admin, bal] = await Promise.all([
@@ -174,6 +177,7 @@ export async function GET(req: NextRequest) {
       contract,
       itemId: itemId.toString(),
       isReference: true,
+      soulbound: isSoulbound,
       totalSupply: multiTokenAmountFromStorageWord(supply).toString(),
       metadataHash: multiTokenWordFromStorage(meta),
       admin: multiTokenWordFromStorage(admin),

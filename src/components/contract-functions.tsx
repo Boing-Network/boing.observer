@@ -154,30 +154,53 @@ export function ContractFunctions({
   collapseFungibleByDefault?: boolean;
 }) {
   const [data, setData] = useState<ContractInterfaceResponse | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
   useEffect(() => {
     let live = true;
     setData(null);
-    setFailed(false);
+    setErrorMsg(null);
     fetch(`/api/contract/interface?network=${network}&id=0x${address64}`)
       .then(async (r) => {
-        if (!r.ok) throw new Error(String(r.status));
-        const parsed = await readJsonSafe<ContractInterfaceResponse>(r);
+        const parsed = await readJsonSafe<ContractInterfaceResponse & { error?: string }>(r);
+        if (!r.ok) {
+          throw new Error((parsed.ok && parsed.data?.error) || `Could not load contract interface (HTTP ${r.status}).`);
+        }
         if (!parsed.ok) throw new Error(parsed.error);
         return parsed.data;
       })
       .then((j) => {
         if (live) setData(j);
       })
-      .catch(() => {
-        if (live) setFailed(true);
+      .catch((e) => {
+        if (live) {
+          setErrorMsg(e instanceof Error ? e.message : "Could not load contract interface.");
+        }
       });
     return () => {
       live = false;
     };
-  }, [network, address64]);
+  }, [network, address64, reloadNonce]);
 
-  if (failed) return null;
+  if (errorMsg) {
+    return (
+      <section className="space-y-3" aria-labelledby="contract-functions-heading" data-testid="contract-functions-error">
+        <h2 id="contract-functions-heading" className="font-display text-lg font-semibold text-[var(--text-primary)]">
+          Contract functions
+        </h2>
+        <div className="glass-card flex flex-wrap items-center justify-between gap-3 border-amber-500/30 bg-amber-950/20 p-4 text-sm text-amber-200" role="alert">
+          <span>{errorMsg}</span>
+          <button
+            type="button"
+            onClick={() => setReloadNonce((n) => n + 1)}
+            className="font-medium text-network-cyan hover:underline"
+          >
+            Retry
+          </button>
+        </div>
+      </section>
+    );
+  }
   if (!data) {
     return <div className="h-24 animate-pulse rounded bg-white/5" aria-busy="true" data-testid="contract-functions-loading" />;
   }

@@ -259,6 +259,18 @@ export interface QaPoolConfigResult {
   administrator_count: number;
   accepts_new_pending: boolean;
   pending_count: number;
+  /** Minimum bonded stake (ledger units) required to vote; `"0"` when open/no minimum. Newer nodes only. */
+  min_voter_stake?: string;
+  /** Minimum counted votes required for quorum. Newer nodes only. */
+  min_quorum_votes?: number;
+  /** Reward credited per counted vote (ledger units). Newer nodes only. */
+  reward_per_counted_vote?: string;
+  /** Whether abstain votes earn a reward payout. Newer nodes only. */
+  pay_abstain?: boolean;
+  /** Review window expressed in blocks when configured. Newer nodes only. */
+  review_window_blocks?: number;
+  /** Source of effective QA configuration (e.g. `"canonical"`). Newer nodes only. */
+  source?: string;
 }
 
 /** Subset of `boing_getNetworkInfo` used by the explorer UI. */
@@ -266,10 +278,36 @@ export interface BoingNetworkInfo {
   chain_id?: number | null;
   chain_name?: string | null;
   head_height: number;
+  finalized_height?: number;
+  latest_block_hash?: string;
+  target_block_time_secs?: number;
+  client_version?: string;
+  client_hints?: BoingClientHints;
   /** Height at which per-contract storage trees switch to 256-bit routing; `null` = not configured (legacy 64-bit). Newer nodes only. */
   storage_tree_v2_activation_height?: number | string | null;
   /** Receipts are kept for the newest N blocks; `null` = unbounded. Newer nodes only. */
   receipt_retention_blocks?: number | string | null;
+  account_tree_v3_activation_height?: number | string | null;
+  qa_canonical_activation_height?: number | string | null;
+  vm_hardening_activation_height?: number | string | null;
+  vm_jump_strict_activation_height?: number | string | null;
+  equivocation_slash_activation_height?: number | string | null;
+  liveness_slash_activation_height?: number | string | null;
+  governance_consensus_tx_activation_height?: number | string | null;
+  blake3_opcode_activation_height?: number | string | null;
+  /** Committed native-ledger aggregate across all indexed accounts as of `as_of_height`. Newer nodes only. */
+  chain_native?: {
+    account_count?: number;
+    as_of_height?: number;
+    total_balance?: string;
+    total_stake?: string;
+    total_native_held?: string;
+  } | null;
+  /** RPC availability notes (e.g. fields intentionally omitted such as `staking_apy`). */
+  rpc?: {
+    not_available?: string[];
+    not_available_note?: string;
+  } | null;
   consensus?: {
     validator_count?: number;
     model?: string;
@@ -302,7 +340,11 @@ export interface BoingNetworkInfo {
     fee_policy?: BoingNetworkFeePolicy;
   };
   /** Public RPC limits (batch size, log range, rate limit). */
-  rpc_surface?: BoingHealthRpcSurface & { tx_batch_max_calls?: number; tx_payload_batch?: boolean };
+  rpc_surface?: BoingHealthRpcSurface & {
+    tx_batch_max_calls?: number;
+    tx_batch_max_calldata_bytes?: number;
+    tx_payload_batch?: boolean;
+  };
 }
 
 /**

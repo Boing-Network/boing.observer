@@ -2,7 +2,19 @@ import { describe, expect, it } from "vitest";
 import fixture from "./__fixtures__/testnet-contracts-rpc.json";
 import { lookupContractCode } from "./contract-code-lookup";
 import { identifyContract } from "./contract-identify";
-import { CANONICAL_BOING_TESTNET_NATIVE_CP_POOL_HEX, CANONICAL_BOING_TESTNET_NATIVE_DEX_DEPLOYER_HEX, boingPoolBytecodeHex } from "@boing-network/boing-sdk";
+import { matchInterfaceBySelectors } from "./contract-interfaces";
+import { REFERENCE_SOULBOUND_ITEMS_RUNTIME_HEX } from "./reference-multi-token";
+import {
+  CANONICAL_BOING_TESTNET_NATIVE_CP_POOL_HEX,
+  CANONICAL_BOING_TESTNET_NATIVE_DEX_DEPLOYER_HEX,
+  DEFAULT_LINKED_NFT_TOKEN_REGISTRY_V2_RUNTIME_BYTECODE_HEX,
+  DEFAULT_REFERENCE_NFT_V4_RUNTIME_BYTECODE_HEX,
+  NATIVE_CP_POOL_V12_BYTECODE_HEX,
+  NATIVE_DEX_CREATE_AND_SEED_BYTECODE_HEX,
+  NATIVE_DEX_POOL_FACTORY_V2_BYTECODE_HEX,
+  WRAPPED_BOING_BYTECODE_HEX,
+  boingPoolBytecodeHex,
+} from "@boing-network/boing-sdk";
 
 /** RPC replay from live testnet responses (captured 2026-10-16; deployer transfer rows trimmed). */
 const replay = new Map(Object.entries(fixture as Record<string, unknown>).map(([k, v]) => [JSON.stringify(JSON.parse(k)), v]));
@@ -55,5 +67,31 @@ describe("linked NFT / token registry v2", () => {
     const v1 = identifyContract({ network: "testnet", address64: "ebf9f0190f415852f90d0e60343126201248ab96273fdbf8acc5fe5fa03c3dd8", code: null });
     expect(v1.interfaceId).toBe("linked-nft-registry");
     expect(v1.label).toMatch(/superseded/);
+  });
+});
+
+describe("boing-sdk v0.7.0 bytecode templates and selectors", () => {
+  it.each([
+    ["wrapped-boing", WRAPPED_BOING_BYTECODE_HEX],
+    ["nft-v4", DEFAULT_REFERENCE_NFT_V4_RUNTIME_BYTECODE_HEX],
+    ["soulbound-items", REFERENCE_SOULBOUND_ITEMS_RUNTIME_HEX],
+    ["pool-custody", NATIVE_CP_POOL_V12_BYTECODE_HEX],
+    ["dex-factory-v2", NATIVE_DEX_POOL_FACTORY_V2_BYTECODE_HEX],
+    ["dex-create-and-seed", NATIVE_DEX_CREATE_AND_SEED_BYTECODE_HEX],
+    ["linked-nft-registry-v2", DEFAULT_LINKED_NFT_TOKEN_REGISTRY_V2_RUNTIME_BYTECODE_HEX],
+  ])("identifies %s by exact bytecode", (expectedInterface, bytecodeHex) => {
+    const id = identifyContract({
+      network: "mainnet",
+      address64: "11".repeat(32),
+      code: { bytecodeHex, deployer: "22".repeat(32), height: 10, txIndex: 0 },
+    });
+    expect(id.source).toBe("bytecode");
+    expect(id.interfaceId).toBe(expectedInterface);
+  });
+
+  it("matches lp-vault-v3 over lp-vault-v2 when configure (0xc0) is absent", () => {
+    const match = matchInterfaceBySelectors([0xc1, 0xc2, 0xc3]);
+    expect(match?.id).toBe("lp-vault-v3");
+    expect(match?.exact).toBe(true);
   });
 });

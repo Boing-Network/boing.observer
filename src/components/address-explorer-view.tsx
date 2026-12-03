@@ -6,8 +6,8 @@ import { useEffect, useState } from "react";
 import { useNetwork } from "@/context/network-context";
 import { GenesisAccountTag } from "@/components/genesis-account-tag";
 import { fetchAccount } from "@/lib/rpc-methods";
-import { explorerAssetHref } from "@/lib/explorer-href";
-import type { Account } from "@/lib/rpc-types";
+import { explorerAccountHref, explorerAssetHref, explorerPathHref } from "@/lib/explorer-href";
+import type { Account, NetworkId } from "@/lib/rpc-types";
 import { isHex64, normalizeAddress, formatBalance, toPrefixedHex64 } from "@/lib/rpc-types";
 import { getFriendlyRpcErrorMessage } from "@/lib/rpc-status";
 import { useNativeUnitConfig } from "@/hooks/use-native-unit-config";
@@ -61,6 +61,59 @@ export function AddressExplorerView({ variant }: { variant: "account" | "asset" 
   useNativeUnitConfig(network);
   const addressParam = params?.address as string;
   const address = addressParam ? normalizeAddress(addressParam) : "";
+
+  if (!isHex64(address)) {
+    return (
+      <div className="space-y-4">
+        <Link href={explorerPathHref("/", network)} className="text-sm text-network-cyan hover:underline">
+          ← Home
+        </Link>
+        <h1 className="font-display text-xl font-bold text-[var(--text-primary)] sm:text-2xl">Account</h1>
+        <div className="space-y-2 text-red-400" role="alert">
+          <p>
+            Invalid address. Boing uses a 32-byte AccountId (64 hex digits, optional{" "}
+            <span className="font-mono">0x</span>) for accounts, contracts, and deployed assets — not a 20-byte EVM
+            address.
+          </p>
+          <p className="text-sm text-[var(--text-muted)]">
+            <a
+              href={ADDRESS_FORMAT_ALIGNMENT_URL}
+              className="text-network-cyan hover:underline"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Address format (alignment doc §4)
+            </a>
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  // Do not mount the data widgets (they fetch with `network`) until the deep-link network is resolved.
+  if (!ready) {
+    return <div className="glass-card p-6 text-sm text-[var(--text-muted)]" aria-busy="true">Loading...</div>;
+  }
+
+  return (
+    <AddressExplorerViewContent
+      key={`${network}:${address}`}
+      variant={variant}
+      network={network}
+      address={address}
+    />
+  );
+}
+
+function AddressExplorerViewContent({
+  variant,
+  network,
+  address,
+}: {
+  variant: "account" | "asset";
+  network: NetworkId;
+  address: string;
+}) {
   const [account, setAccount] = useState<Account | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -69,19 +122,8 @@ export function AddressExplorerView({ variant }: { variant: "account" | "asset" 
   const [profileError, setProfileError] = useState<string | null>(null);
   // Auto-scan deploy metadata on both account and asset pages so NFT collection previews can load.
   const [wantDeployScan, setWantDeployScan] = useState(true);
-  const [profileScope, setProfileScope] = useState({ network, address });
-  if (profileScope.network !== network || profileScope.address !== address) {
-    setProfileScope({ network, address });
-    setWantDeployScan(true);
-  }
 
   useEffect(() => {
-    if (!isHex64(address)) {
-      setLoading(false);
-      setError("Invalid account address");
-      return;
-    }
-    if (!ready) return; // wait for ?network= / stored preference so a deep link never queries the wrong chain
     let cancelled = false;
     setLoading(true);
     setError(null);
@@ -99,16 +141,9 @@ export function AddressExplorerView({ variant }: { variant: "account" | "asset" 
     return () => {
       cancelled = true;
     };
-  }, [network, ready, address]);
+  }, [network, address]);
 
   useEffect(() => {
-    if (!isHex64(address)) {
-      setProfileLoading(false);
-      setAssetProfile(null);
-      setProfileError(null);
-      return;
-    }
-    if (!ready) return; // wait for ?network= / stored preference so a deep link never queries the wrong chain
     let cancelled = false;
     setProfileLoading(true);
     setProfileError(null);
@@ -155,42 +190,9 @@ export function AddressExplorerView({ variant }: { variant: "account" | "asset" 
     return () => {
       cancelled = true;
     };
-  }, [network, ready, address, variant, wantDeployScan]);
+  }, [network, address, variant, wantDeployScan]);
 
   const inDexUniverse = Boolean(assetProfile?.dexToken);
-
-  // Do not mount the data widgets (they fetch with `network`) until the deep-link network is resolved.
-  if (!ready && isHex64(address)) {
-    return <div className="glass-card p-6 text-sm text-[var(--text-muted)]" aria-busy="true">Loading...</div>;
-  }
-
-  if (!isHex64(address)) {
-    return (
-      <div className="space-y-4">
-        <Link href="/" className="text-sm text-network-cyan hover:underline">
-          ← Home
-        </Link>
-        <h1 className="font-display text-xl font-bold text-[var(--text-primary)] sm:text-2xl">Account</h1>
-        <div className="space-y-2 text-red-400" role="alert">
-          <p>
-            Invalid address. Boing uses a 32-byte AccountId (64 hex digits, optional{" "}
-            <span className="font-mono">0x</span>) for accounts, contracts, and deployed assets — not a 20-byte EVM
-            address.
-          </p>
-          <p className="text-sm text-[var(--text-muted)]">
-            <a
-              href={ADDRESS_FORMAT_ALIGNMENT_URL}
-              className="text-network-cyan hover:underline"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Address format (alignment doc §4)
-            </a>
-          </p>
-        </div>
-      </div>
-    );
-  }
 
   const title = variant === "asset" ? "Asset" : "Account";
   const identity = assetProfile
@@ -220,7 +222,7 @@ export function AddressExplorerView({ variant }: { variant: "account" | "asset" 
   const identityLabel = identity ? formatAssetDisplayLabel(identity, "") : "";
   const alternateHref =
     variant === "asset"
-      ? `/account/${address}?network=${encodeURIComponent(network)}`
+      ? explorerAccountHref(address, network)
       : explorerAssetHref(address, network);
   const alternateLabel = variant === "asset" ? "Open as account" : "Open as asset";
   const pendingUnbond =
@@ -233,12 +235,12 @@ export function AddressExplorerView({ variant }: { variant: "account" | "asset" 
           items={
             variant === "asset"
               ? [
-                  { label: "Home", href: "/" },
-                  { label: "Tokens", href: `/tokens?network=${encodeURIComponent(network)}` },
+                  { label: "Home", href: explorerPathHref("/", network) },
+                  { label: "Tokens", href: explorerPathHref("/tokens", network) },
                   { label: identityLabel || "Asset" },
                 ]
               : [
-                  { label: "Home", href: "/" },
+                  { label: "Home", href: explorerPathHref("/", network) },
                   { label: identityLabel || "Account" },
                 ]
           }

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { validateHex32 } from "@boing-network/boing-sdk";
+import { rpcErrorHttpResponse } from "@/lib/api-rpc-error";
 import { resolveContractInterface, type ContractInterfaceResponse } from "@/lib/contract-interface-resolve";
 import { isMainnetConfigured } from "@/lib/rpc-client";
 import { normalizeHex64, type NetworkId } from "@/lib/rpc-types";
@@ -22,6 +23,10 @@ export async function GET(req: NextRequest) {
   } catch {
     return NextResponse.json({ error: "Invalid id (expect 32-byte hex)" }, { status: 400 });
   }
-  const value = await resolveContractInterface(network, address64);
-  return NextResponse.json(value, { headers: { "cache-control": "public, max-age=300" } });
+  try {
+    const value = await resolveContractInterface(network, address64);
+    return NextResponse.json(value, { headers: { "cache-control": "public, max-age=300" } });
+  } catch (e) {
+    return rpcErrorHttpResponse(e, "Could not resolve contract interface");
+  }
 }

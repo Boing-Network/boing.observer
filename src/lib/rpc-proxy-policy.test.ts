@@ -40,6 +40,10 @@ describe("validateProxyRequest", () => {
       "boing_simulateTransaction",
       "boing_clientVersion",
       "boing_getBlobAccess",
+      "boing_getBlobDasLightClientBatch",
+      "boing_getBlobDasSample",
+      "boing_quoteBlobSampleSettle",
+      "boing_verifyBlobDasSuccinctProof",
     ]) {
       expect(ALLOWED_RPC_METHODS.has(m)).toBe(true);
     }
@@ -50,6 +54,7 @@ describe("validateProxyRequest", () => {
       "boing_sendTransaction",
       "boing_qaPoolVote",
       "boing_registerDappMetrics",
+      "boing_operatorApplyQaPolicy",
     ]) {
       expect(ALLOWED_RPC_METHODS.has(denied)).toBe(false);
     }
