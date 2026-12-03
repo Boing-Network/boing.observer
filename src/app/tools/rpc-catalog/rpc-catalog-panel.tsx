@@ -8,7 +8,7 @@ import type { RpcMethodCatalogResult } from "@/lib/rpc-types";
 import { QA_RPC_TWO_SURFACES_DOC_URL, RPC_SPEC_URL } from "@/lib/constants";
 
 export function RpcCatalogPanel() {
-  const { network } = useNetwork();
+  const { network, ready } = useNetwork();
   const [data, setData] = useState<RpcMethodCatalogResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -30,8 +30,9 @@ export function RpcCatalogPanel() {
   }, [network]);
 
   useEffect(() => {
+    if (!ready) return;
     void load();
-  }, [load]);
+  }, [ready, load]);
 
   const methods = useMemo(() => data?.methods ?? [], [data]);
   const filtered = useMemo(() => {

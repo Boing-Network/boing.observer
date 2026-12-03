@@ -120,16 +120,10 @@ test.describe("node protocol parameters from boing_getNetworkInfo", () => {
   const unknownTx = "ab".repeat(32);
 
   async function mockNode(page: Page, netInfo: Record<string, unknown>, head = 5_000_000) {
-    await installMinimalRpcMocks(page);
-    await page.route("**/api/rpc", async (route: Route) => {
-      if (route.request().method() !== "POST") return route.continue();
-      const body = JSON.parse(route.request().postData() ?? "{}") as { id?: number; method?: string };
-      const reply = (result: unknown) =>
-        route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ jsonrpc: "2.0", id: body.id ?? 0, result }) });
-      if (body.method === "boing_getNetworkInfo") return reply({ head_height: head, end_user: {}, ...netInfo });
-      if (body.method === "boing_chainHeight") return reply(head);
-      if (body.method === "boing_getTransactionReceipt") return reply(null);
-      return route.continue();
+    await installMinimalRpcMocks(page, {
+      boing_getNetworkInfo: () => ({ head_height: head, end_user: {}, ...netInfo }),
+      boing_chainHeight: () => head,
+      boing_getTransactionReceipt: () => null,
     });
   }
 

@@ -1,28 +1,13 @@
-import { test, expect, type Page, type Route } from "@playwright/test";
-import { installMinimalRpcMocks } from "./fixtures/rpc-mock";
+import { test, expect, type Page } from "@playwright/test";
+import { installMinimalRpcMocks, type RpcMethodMap } from "./fixtures/rpc-mock";
 
 const ACCOUNT = "1e1a11f9eb8612aee66bdf0286dbb29ca662cadf7d76e384ac19449d62433615";
 const ROOT = "ab".repeat(32);
 const HEAD = 2_000_000;
 
-type Handlers = Record<string, (params: unknown[]) => unknown | { __error: { code: number; message: string } }>;
-
-/** Layer per-method RPC answers over the minimal mocks; anything unlisted falls through to them. */
-async function mockRpc(page: Page, handlers: Handlers) {
-  await installMinimalRpcMocks(page);
-  await page.route("**/api/rpc", async (route: Route) => {
-    if (route.request().method() !== "POST") return route.fallback();
-    const body = JSON.parse(route.request().postData() ?? "{}") as { id?: number; method?: string; params?: unknown[] };
-    const h = body.method ? handlers[body.method] : undefined;
-    if (!h) return route.fallback();
-    const out = h(body.params ?? []);
-    const id = typeof body.id === "number" ? body.id : 0;
-    const payload =
-      out && typeof out === "object" && "__error" in (out as object)
-        ? { jsonrpc: "2.0", id, error: (out as { __error: unknown }).__error }
-        : { jsonrpc: "2.0", id, result: out };
-    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(payload) });
-  });
+/** Layer per-method RPC answers over the minimal mocks (batch-safe). */
+async function mockRpc(page: Page, handlers: RpcMethodMap) {
+  await installMinimalRpcMocks(page, handlers);
 }
 
 const blockAt = (height: number, stateRoot: string) => ({
@@ -65,7 +50,7 @@ test.describe("account proof tool", () => {
       boing_getBlockByHeight: (p) => blockAt(Number(p[0]), ROOT),
     });
     await page.goto(`/tools/account-proof?address=${ACCOUNT}`);
-    await expect(page.locator("#proof-address")).toHaveValue(ACCOUNT);
+    await expect(page.getByRole("main").locator("#proof-address")).toHaveValue(ACCOUNT);
     await page.getByRole("button", { name: /Fetch & verify proof/i }).click();
     await expect(page.getByTestId("proof-verified")).toContainText(/^Valid/, { timeout: 20_000 });
     await expect(page.getByTestId("proof-anchor")).toContainText(`block #${HEAD}`);
@@ -80,7 +65,7 @@ test.describe("account proof tool", () => {
       boing_getBlockByHeight: (p) => blockAt(Number(p[0]), "00".repeat(32)),
     });
     await page.goto("/tools/account-proof");
-    await page.locator("#proof-address").fill(ACCOUNT);
+    await page.getByRole("main").locator("#proof-address").fill(ACCOUNT);
     await page.getByRole("button", { name: /Fetch & verify proof/i }).click();
     await expect(page.getByTestId("proof-verified")).toContainText(/^Invalid/, { timeout: 20_000 });
     await expect(page.getByTestId("proof-anchor")).toContainText(/does not equal/i);
@@ -91,7 +76,7 @@ test.describe("account proof tool", () => {
       boing_getAccountProof: () => ({ __error: { code: -32601, message: "Method not found" } }),
     });
     await page.goto("/tools/account-proof");
-    await page.locator("#proof-address").fill(ACCOUNT);
+    await page.getByRole("main").locator("#proof-address").fill(ACCOUNT);
     await page.getByRole("button", { name: /Fetch & verify proof/i }).click();
     await expect(page.getByRole("alert").filter({ hasText: /does not expose account proofs/i })).toBeVisible({
       timeout: 20_000,
@@ -99,10 +84,20 @@ test.describe("account proof tool", () => {
   });
 
   test("rejects malformed account ids without calling the RPC", async ({ page }) => {
+    let proofCalls = 0;
+    await mockRpc(page, {
+      boing_getAccountProof: () => {
+        proofCalls += 1;
+        return { proof: "0x", root: ROOT, value_hash: "" };
+      },
+    });
     await page.goto("/tools/account-proof");
-    await page.locator("#proof-address").fill("0xdeadbeef");
+    const input = page.getByRole("main").locator("#proof-address");
+    await expect(input).toBeVisible();
+    await input.fill("0xdeadbeef");
     await page.getByRole("button", { name: /Fetch & verify proof/i }).click();
     await expect(page.getByRole("alert").filter({ hasText: /32-byte account id/i })).toBeVisible();
+    expect(proofCalls).toBe(0);
   });
 });
 
@@ -148,5 +143,32 @@ test.describe("node health + RPC catalog use chain metadata and protocol specs",
     await page.goto("/tools/rpc-catalog");
     await expect(page.getByTestId("protocol-specs")).toContainText("priority_tips", { timeout: 20_000 });
     await expect(page.getByTestId("protocol-specs")).toContainText("(v1)");
+  });
+
+  test("node health renders HTTP /live and /ready probes including 503 not-ready reason", async ({ page }) => {
+    await mockRpc(page, {
+      boing_chainHeight: () => 42,
+      boing_getSyncState: () => ({ head_height: 42, finalized_height: 42, latest_block_hash: "0x" + "ab".repeat(32) }),
+    });
+    await page.route("**/api/node/probes**", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          network: "testnet",
+          rpcHost: "testnet-rpc.boing.network",
+          live: { ok: true, status: 200, detail: "ok" },
+          ready: { ok: false, status: 503, reason: "below_min_peers", detail: "below_min_peers" },
+        }),
+      });
+    });
+
+    await page.goto("/tools/node-health");
+    const probes = page.getByTestId("node-probes");
+    await expect(probes).toBeVisible({ timeout: 20_000 });
+    await expect(probes).toContainText("testnet-rpc.boing.network");
+    await expect(probes).toContainText("ok");
+    await expect(probes).toContainText("not ready");
+    await expect(probes).toContainText("below_min_peers");
   });
 });

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { validateHex32 } from "@boing-network/boing-sdk";
+import { rpcErrorHttpResponse } from "@/lib/api-rpc-error";
 import { withServerBoingClientFailover } from "@/lib/server-boing-client";
 import {
   listLinkedCompanionsForAsset,
@@ -7,7 +8,7 @@ import {
   type LinkedCompanionPeer,
   type LinkedManagedLink,
 } from "@/lib/linked-nft-token-registry";
-import { getRpcBaseUrl, isMainnetConfigured } from "@/lib/rpc-client";
+import { isMainnetConfigured } from "@/lib/rpc-client";
 import { normalizeHex64 } from "@/lib/rpc-types";
 import type { NetworkId } from "@/lib/rpc-types";
 
@@ -19,9 +20,9 @@ function parseNetwork(v: string | null): NetworkId | null {
   return null;
 }
 
-function rpcHostLabel(network: NetworkId): string {
+function hostFromUrl(baseUrl: string): string {
   try {
-    return new URL(getRpcBaseUrl(network)).hostname;
+    return new URL(baseUrl).hostname;
   } catch {
     return "(rpc)";
   }
@@ -72,7 +73,7 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const body = await withServerBoingClientFailover(network, async (client) => {
+    const body = await withServerBoingClientFailover(network, async (client, baseUrl) => {
       let endUser: Record<string, unknown> | null = null;
       try {
         const info = await client.getNetworkInfo();
@@ -85,7 +86,7 @@ export async function GET(req: NextRequest) {
       }
 
       const { registryId, source } = resolveLinkedNftTokenRegistryId({ network, endUser });
-      const rpcHost = rpcHostLabel(network);
+      const rpcHost = hostFromUrl(baseUrl);
 
       if (!registryId) {
         const empty: CompanionsApiResponse = {
@@ -134,7 +135,6 @@ export async function GET(req: NextRequest) {
       },
     });
   } catch (e) {
-    const message = e instanceof Error ? e.message : "Companions lookup failed";
-    return NextResponse.json({ error: message }, { status: 502 });
+    return rpcErrorHttpResponse(e, "Companions lookup failed");
   }
 }

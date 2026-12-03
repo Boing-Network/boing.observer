@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { fetchNativeDexDirectorySnapshot } from "@boing-network/boing-sdk";
-import { BoingRpcError } from "@boing-network/boing-sdk";
-import { createServerBoingClient } from "@/lib/server-boing-client";
+import { rpcErrorHttpResponse } from "@/lib/api-rpc-error";
+import { withServerBoingClientFailover } from "@/lib/server-boing-client";
 import { isMainnetConfigured } from "@/lib/rpc-client";
 import type { NetworkId } from "@/lib/rpc-types";
 
@@ -28,36 +28,31 @@ export async function GET(req: NextRequest) {
   const logsMode = req.nextUrl.searchParams.get("logs") ?? "none";
 
   try {
-    const client = createServerBoingClient(network);
-    const info = await client.getNetworkInfo();
-    const head = info.head_height;
+    return await withServerBoingClientFailover(network, async (client) => {
+      const info = await client.getNetworkInfo();
+      const head = info.head_height;
 
-    const registerLogs =
-      logsMode === "full"
-        ? { fromBlock: 0, toBlock: head }
-        : logsMode === "recent"
-          ? { fromBlock: Math.max(0, head - 127), toBlock: head }
-          : undefined;
+      const registerLogs =
+        logsMode === "full"
+          ? { fromBlock: 0, toBlock: head }
+          : logsMode === "recent"
+            ? { fromBlock: Math.max(0, head - 127), toBlock: head }
+            : undefined;
 
-    const snap = await fetchNativeDexDirectorySnapshot(client, {
-      registerLogs,
-    });
+      const snap = await fetchNativeDexDirectorySnapshot(client, {
+        registerLogs,
+      });
 
-    return NextResponse.json({
-      chainId: snap.chainId,
-      headHeight: snap.headHeight,
-      pairsCount: snap.pairsCount !== null ? snap.pairsCount.toString() : null,
-      defaults: snap.defaults,
-      registerLogs: snap.registerLogs,
-      logsMode: registerLogs ? logsMode : "none",
+      return NextResponse.json({
+        chainId: snap.chainId,
+        headHeight: snap.headHeight,
+        pairsCount: snap.pairsCount !== null ? snap.pairsCount.toString() : null,
+        defaults: snap.defaults,
+        registerLogs: snap.registerLogs,
+        logsMode: registerLogs ? logsMode : "none",
+      });
     });
   } catch (e) {
-    const message =
-      e instanceof BoingRpcError
-        ? `${e.message} (RPC ${e.method ?? "?"})`
-        : e instanceof Error
-          ? e.message
-          : "Unknown error";
-    return NextResponse.json({ error: message }, { status: 502 });
+    return rpcErrorHttpResponse(e);
   }
 }

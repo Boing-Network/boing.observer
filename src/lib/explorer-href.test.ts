@@ -5,6 +5,7 @@ import {
   explorerBlockHashHref,
   explorerBlockHeightHref,
   explorerNftItemHref,
+  explorerPathHref,
   explorerTxHref,
 } from "./explorer-href";
 
@@ -34,5 +35,12 @@ describe("explorer hrefs", () => {
   it("returns home for invalid hex", () => {
     expect(explorerAssetHref("deadbeef", "testnet")).toBe("/");
     expect(explorerTxHref("", "testnet")).toBe("/");
+  });
+
+  it("preserves mainnet on top-level routes while keeping testnet paths clean", () => {
+    expect(explorerPathHref("/tools", "testnet")).toBe("/tools");
+    expect(explorerPathHref("qa", "testnet")).toBe("/qa");
+    expect(explorerPathHref("/tools", "mainnet")).toBe("/tools?network=mainnet");
+    expect(explorerPathHref("/qa?tab=pool", "mainnet")).toBe("/qa?tab=pool&network=mainnet");
   });
 });

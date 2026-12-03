@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { BoingRpcError, validateHex32 } from "@boing-network/boing-sdk";
-import { createServerBoingClient } from "@/lib/server-boing-client";
+import { validateHex32 } from "@boing-network/boing-sdk";
+import { rpcErrorHttpResponse } from "@/lib/api-rpc-error";
+import { withServerBoingClientFailover } from "@/lib/server-boing-client";
 import { resolveNativeDexFactoryForExplorer } from "@/lib/resolve-native-dex-factory";
 import { isMainnetConfigured } from "@/lib/rpc-client";
 import type { NetworkId } from "@/lib/rpc-types";
@@ -35,30 +36,25 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const client = createServerBoingClient(network);
-    const factory = await resolveNativeDexFactoryForExplorer(client);
-    if (!factory) {
-      return NextResponse.json({
-        supported: false as const,
-        inDexUniverse: false,
-        reason: "no_canonical_factory",
-      });
-    }
+    return await withServerBoingClientFailover(network, async (client) => {
+      const factory = await resolveNativeDexFactoryForExplorer(client);
+      if (!factory) {
+        return NextResponse.json({
+          supported: false as const,
+          inDexUniverse: false,
+          reason: "no_canonical_factory",
+        });
+      }
 
-    const row = await client.getDexToken(id, { factory, light: true });
-    if (!row) {
-      return NextResponse.json({ supported: true as const, inDexUniverse: false, token: null });
-    }
-    const { diagnostics: _omit, ...token } = row;
-    void _omit;
-    return NextResponse.json({ supported: true as const, inDexUniverse: true, token });
+      const row = await client.getDexToken(id, { factory, light: true });
+      if (!row) {
+        return NextResponse.json({ supported: true as const, inDexUniverse: false, token: null });
+      }
+      const { diagnostics: _omit, ...token } = row;
+      void _omit;
+      return NextResponse.json({ supported: true as const, inDexUniverse: true, token });
+    });
   } catch (e) {
-    const message =
-      e instanceof BoingRpcError
-        ? `${e.message} (RPC ${e.method ?? "?"})`
-        : e instanceof Error
-          ? e.message
-          : "Unknown error";
-    return NextResponse.json({ error: message }, { status: 502 });
+    return rpcErrorHttpResponse(e);
   }
 }

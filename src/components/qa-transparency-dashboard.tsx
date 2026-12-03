@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useNetwork } from "@/context/network-context";
+import { useNodeProtocolInfo } from "@/hooks/use-node-protocol-info";
 import { useVisibleInterval } from "@/hooks/use-visible-interval";
 import { CopyButton } from "@/components/copy-button";
 import {
@@ -14,10 +15,11 @@ import {
   RPC_SPEC_URL,
   WALLET_URL,
 } from "@/lib/constants";
+import { formatBoingBase, ledgerToBaseUnits } from "@/lib/native-unit";
 import { fetchQaPoolConfig, fetchQaPoolList, fetchQaRegistry } from "@/lib/rpc-methods";
 import { getFriendlyRpcErrorMessage } from "@/lib/rpc-status";
 import type { QaPoolConfigResult, QaPoolItemSummary, QaRegistryResult } from "@/lib/rpc-types";
-import { explorerAccountHref } from "@/lib/explorer-href";
+import { explorerAccountHref, explorerPathHref } from "@/lib/explorer-href";
 import { formatPurposeLabel } from "@/lib/asset-kind-label";
 import { formatAssetDisplayLabel, parseAssetDisplayMetadata } from "@/lib/extract-media-url";
 import { hexForLink, normalizeHex64, shortenHash } from "@/lib/rpc-types";
@@ -75,8 +77,29 @@ const RPC_QA_ERRORS: { code: string; summary: string }[] = [
   { code: "-32057", summary: "Operator RPC auth — operator-only calls (admin votes, policy apply) are rejected unless the node has BOING_OPERATOR_RPC_TOKEN set and X-Boing-Operator matches." },
 ];
 
+function formatQaBoingAmount(raw: string | undefined, unitDecimals: number): { label: string; isZero: boolean } | null {
+  if (raw == null || raw === "") return null;
+  const base = ledgerToBaseUnits(raw, unitDecimals);
+  if (base == null) return null;
+  return { label: `${formatBoingBase(base, 4)} BOING`, isZero: base === BigInt(0) };
+}
+
+function buildQaRewardSummary(config: QaPoolConfigResult | null, unitDecimals: number): string {
+  if (!config || config.reward_per_counted_vote === undefined) {
+    return "Counted Allow/Reject votes follow this network's on-chain QA reward config when a signed QaPoolVote is included.";
+  }
+  const reward = formatQaBoingAmount(config.reward_per_counted_vote, unitDecimals);
+  const abstainNote = config.pay_abstain ? "Abstain votes also earn rewards." : "Abstain votes do not pay rewards.";
+  if (!reward) return abstainNote;
+  if (reward.isZero) {
+    return `Current live vote reward on this network is 0 BOING (rewards disabled on current QA pool config). ${abstainNote}`;
+  }
+  return `Counted Allow/Reject votes earn ${reward.label} per counted vote from the protocol treasury when included. ${abstainNote}`;
+}
+
 export function QaTransparencyDashboard() {
-  const { network } = useNetwork();
+  const { network, ready } = useNetwork();
+  const { networkInfo } = useNodeProtocolInfo(network, ready);
   const [config, setConfig] = useState<QaPoolConfigResult | null>(null);
   const [items, setItems] = useState<QaPoolItemSummary[]>([]);
   const [registry, setRegistry] = useState<QaRegistryResult | null>(null);
@@ -88,6 +111,7 @@ export function QaTransparencyDashboard() {
   const { session, signIn, signOut, connectWallet, switchWalletChain } = useQaReviewerSession();
 
   const load = useCallback(async () => {
+    if (!ready) return;
     setError(null);
     setRegistryError(null);
     try {
@@ -130,21 +154,29 @@ export function QaTransparencyDashboard() {
     } finally {
       setLoading(false);
     }
-  }, [network]);
+  }, [network, ready]);
 
   useEffect(() => {
+    if (!ready) return;
     setLoading(true);
     void load();
-  }, [load]);
+  }, [load, ready]);
 
-  useVisibleInterval(() => void load(), autoRefresh ? 45_000 : null);
+  useVisibleInterval(() => void load(), ready && autoRefresh ? 45_000 : null);
+
+  const openPublicVoting = Boolean(config?.dev_open_voting || config?.public_membership);
+  const unitDecimals =
+    typeof networkInfo?.native_currency?.decimals === "number" ? networkInfo.native_currency.decimals : 18;
+  const rewardAmount = formatQaBoingAmount(config?.reward_per_counted_vote, unitDecimals);
+  const minVoterStake = formatQaBoingAmount(config?.min_voter_stake, unitDecimals);
+  const rewardSummary = buildQaRewardSummary(config, unitDecimals);
 
   return (
     <div className="space-y-10">
       <nav aria-label="Breadcrumb" className="text-sm">
         <ol className="flex flex-wrap items-center gap-2 text-[var(--text-muted)]">
           <li>
-            <Link href="/" className="text-network-cyan hover:underline">
+            <Link href={explorerPathHref("/", network)} className="text-network-cyan hover:underline">
               Home
             </Link>
           </li>
@@ -160,16 +192,21 @@ export function QaTransparencyDashboard() {
         </div>
         <p className="mt-3 max-w-2xl text-[var(--text-secondary)] leading-relaxed">{BRAND.qualityGateSummary}</p>
         <p className="mt-2 max-w-2xl text-[var(--text-secondary)] leading-relaxed">
-          {BRAND.transparentDefault} {BRAND.outcomesVisible} This page is the live registry, pool, and queue from public
-          RPC. Anyone can Allow or Reject an Unsure deployment in the vote below.
+          {BRAND.transparentDefault} {BRAND.outcomesVisible} This page shows the live registry, pool configuration, and
+          queue from public RPC.{" "}
+          {!config
+            ? "Current voting eligibility is read from the live pool config below."
+            : openPublicVoting
+              ? "Open voting is enabled on this network — any account with a 32-byte key can Allow or Reject an Unsure deployment below."
+              : `Voting is currently restricted to governance pool administrators (${config.administrator_count} admin${config.administrator_count === 1 ? "" : "s"}); non-admin votes return -32053.`}
         </p>
         <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[var(--text-muted)]">{BRAND.reduceMalicious}</p>
         <p className="mt-2 text-sm text-[var(--text-muted)]">
-          <Link href="/qa/rules" className="text-network-cyan hover:underline">
+          <Link href={explorerPathHref("/qa/rules", network)} className="text-network-cyan hover:underline">
             Gate rules
           </Link>
           {" · "}
-          <Link href="/tools/qa-check" className="text-network-cyan hover:underline">
+          <Link href={explorerPathHref("/tools/qa-check", network)} className="text-network-cyan hover:underline">
             QA pre-flight
           </Link>{" "}
           (bytecode check)
@@ -253,7 +290,7 @@ export function QaTransparencyDashboard() {
             RPC API spec →
           </a>
           <Link
-            href="/qa/rules"
+            href={explorerPathHref("/qa/rules", network)}
             className="inline-flex items-center rounded-lg border border-[var(--border-color)] px-3 py-2 text-sm text-[var(--text-secondary)] hover:border-network-cyan/50 hover:text-[var(--text-primary)]"
           >
             Rule catalog →
@@ -349,20 +386,32 @@ export function QaTransparencyDashboard() {
                 <span className="font-mono">{config.max_pending_items}</span> /{" "}
                 <span className="font-mono">{config.max_pending_per_deployer}</span> per deployer · window{" "}
                 <span className="font-mono">{formatDuration(config.review_window_secs)}</span>
+                {typeof config.review_window_blocks === "number" ? (
+                  <>
+                    {" "}
+                    (<span className="font-mono">{config.review_window_blocks.toLocaleString()}</span> blocks)
+                  </>
+                ) : null}
+                {config.source ? (
+                  <>
+                    {" "}
+                    · source <span className="font-mono text-[var(--text-primary)]">{config.source}</span>
+                  </>
+                ) : null}
               </p>
             </div>
 
             <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              <ConfigStat label="Quorum fraction" value={pct(config.quorum_fraction)} hint="Share of admins that must participate." />
+              <ConfigStat label="Quorum fraction" value={pct(config.quorum_fraction)} hint="Share of electorate that must participate." />
               <ConfigStat
                 label="Allow threshold"
                 value={pct(config.allow_threshold_fraction)}
-                hint="Among voters, allow votes needed to admit."
+                hint="Among counted votes, allow share needed to admit."
               />
               <ConfigStat
                 label="Reject threshold"
                 value={pct(config.reject_threshold_fraction)}
-                hint="Among voters, reject votes to dismiss."
+                hint="Among counted votes, reject share to dismiss."
               />
               <ConfigStat
                 label="On expiry"
@@ -375,10 +424,35 @@ export function QaTransparencyDashboard() {
                 hint="Count only; addresses are not listed on RPC."
               />
               <ConfigStat
-                label="Dev open voting"
-                value={config.dev_open_voting ? "On" : "Off"}
-                hint="When on, the node accepts votes from any account. When off, only governance admins count."
+                label="Open voting / membership"
+                value={openPublicVoting ? "On" : "Admin-only"}
+                hint={
+                  config.public_membership !== undefined
+                    ? `dev_open_voting=${config.dev_open_voting ? "on" : "off"}, public_membership=${config.public_membership ? "on" : "off"}.`
+                    : "When on, the node accepts votes from any account. When off, only governance admins count."
+                }
               />
+              {rewardAmount ? (
+                <ConfigStat
+                  label="Vote reward"
+                  value={rewardAmount.label}
+                  hint={config.pay_abstain ? "Abstain votes paid." : "Abstain votes unpaid."}
+                />
+              ) : null}
+              {minVoterStake ? (
+                <ConfigStat
+                  label="Min voter stake"
+                  value={minVoterStake.isZero ? "0 BOING (none)" : minVoterStake.label}
+                  hint="Minimum bonded stake required to cast a vote."
+                />
+              ) : null}
+              {typeof config.min_quorum_votes === "number" ? (
+                <ConfigStat
+                  label="Min quorum votes"
+                  value={config.min_quorum_votes.toLocaleString()}
+                  hint="Baseline electorate count for quorum calculation."
+                />
+              ) : null}
             </dl>
           </div>
         ) : null}
@@ -386,7 +460,7 @@ export function QaTransparencyDashboard() {
 
       <section aria-labelledby="qa-gate-heading">
         <h2 id="qa-gate-heading" className="mb-2 font-display text-xl font-semibold text-[var(--text-primary)]">
-          Public vote
+          {openPublicVoting ? "Public vote" : "Governance pool vote"}
         </h2>
         <p className="mb-4 max-w-3xl text-sm text-[var(--text-muted)]">
           Automated checks already Allow or Reject clear cases. Items here are{" "}
@@ -396,23 +470,21 @@ export function QaTransparencyDashboard() {
             Boing Express
           </a>{" "}
           — {BRAND.expressLine} — to Allow or Reject from the asset name, symbol, purpose, and bytecode
-          before it can enter a block. This explorer does not pay voters. Counted Allow/Reject votes earn on-chain
-          treasury rewards (typically 1 BOING) when a signed <code className="rounded bg-white/10 px-1">QaPoolVote</code>{" "}
-          is included. Abstain does not pay by default.{" "}
+          before it can enter a block. This explorer does not pay voters directly: {rewardSummary}{" "}
           <a href={RPC_SPEC_URL} target="_blank" rel="noopener noreferrer" className="text-network-cyan hover:underline">
             RPC spec
           </a>
           .
         </p>
-        {config && !config.dev_open_voting ? (
+        {config && !openPublicVoting ? (
           <div className="mb-4 rounded-lg border border-amber-500/40 bg-amber-950/20 p-4 text-sm text-amber-100">
-            Anyone can vote from this page, but the node still reports{" "}
-            <strong className="text-amber-200">Dev open voting: Off</strong>
+            Voting is currently restricted to governance pool administrators:{" "}
+            <strong className="text-amber-200">Dev open voting is Off</strong>
             {config.administrator_count > 0
               ? ` (${config.administrator_count} governance admin${config.administrator_count === 1 ? "" : "s"}).`
               : "."}{" "}
-            Non-admin votes will fail with <code className="rounded bg-white/10 px-1">-32053</code> until
-            the validator enables public membership.
+            Non-admin votes are rejected by the node with{" "}
+            <code className="rounded bg-white/10 px-1">-32053</code> until open voting or public membership is enabled.
           </div>
         ) : null}
         <div className="mb-6">
@@ -422,6 +494,7 @@ export function QaTransparencyDashboard() {
             onSignOut={signOut}
             onConnectWallet={connectWallet}
             onSwitchChain={switchWalletChain}
+            rewardSummary={rewardSummary}
           />
         </div>
         {loading && items.length === 0 && !error ? (
@@ -510,6 +583,7 @@ export function QaTransparencyDashboard() {
                       txHash={row.tx_hash}
                       session={session}
                       onVoted={() => void load()}
+                      rewardSummary={rewardSummary}
                     />
                   </div>
                 );
@@ -591,6 +665,7 @@ export function QaTransparencyDashboard() {
                             txHash={row.tx_hash}
                             session={session}
                             onVoted={() => void load()}
+                            rewardSummary={rewardSummary}
                           />
                         </td>
                       </tr>
@@ -615,14 +690,14 @@ export function QaTransparencyDashboard() {
             <code className="rounded bg-white/10 px-1">-32051</code>).
           </li>
           <li>
-            <Link href="/qa/rules" className="text-network-cyan hover:underline">
+            <Link href={explorerPathHref("/qa/rules", network)} className="text-network-cyan hover:underline">
               Quality Gate rules
             </Link>
             {" — "}
             every Allow / Reject / Unsure rule, plus PDF.
           </li>
           <li>
-            <Link href="/tools/qa-check" className="text-network-cyan hover:underline">
+            <Link href={explorerPathHref("/tools/qa-check", network)} className="text-network-cyan hover:underline">
               QA pre-flight
             </Link>
             {" — "}

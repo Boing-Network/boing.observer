@@ -11,6 +11,7 @@ import {
   WALLET_URL,
 } from "@/lib/constants";
 import type { LinkedCompanionPeer, LinkedManagedLink } from "@/lib/linked-nft-token-registry";
+import { readJsonSafe } from "@/lib/safe-json";
 import type { NetworkId } from "@/lib/rpc-types";
 import { shortenHash, toPrefixedHex64 } from "@/lib/rpc-types";
 
@@ -56,8 +57,14 @@ export function LinkedCompanionsSection({
       headers: { Accept: "application/json" },
     })
       .then(async (res) => {
-        const j = (await res.json()) as CompanionsPayload & { error?: string };
+        const parsed = await readJsonSafe<CompanionsPayload & { error?: string }>(res);
         if (cancelled) return;
+        if (!parsed.ok) {
+          setPayload(null);
+          setError(parsed.error);
+          return;
+        }
+        const j = parsed.data;
         if (!res.ok) {
           setPayload(null);
           setError(j.error || `HTTP ${res.status}`);

@@ -3,7 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useNetwork } from "@/context/network-context";
 import { checkAccountProof, isMethodNotFound, type AccountProofCheck } from "@/lib/account-proof";
-import { describeStorageTree, type StorageActivation } from "@/lib/storage-tree";
+import { describeActivationStatus, describeStorageTree, type StorageActivation } from "@/lib/storage-tree";
 import { useNodeProtocolInfo } from "@/hooks/use-node-protocol-info";
 import { isHex64 } from "@/lib/rpc-types";
 import { getFriendlyRpcErrorMessage } from "@/lib/rpc-status";
@@ -11,7 +11,7 @@ import { CopyButton } from "@/components/copy-button";
 
 export function AccountProofPanel() {
   const { network, ready } = useNetwork();
-  const { storageActivation: activation } = useNodeProtocolInfo(network, ready);
+  const { headHeight, storageActivation: activation } = useNodeProtocolInfo(network, ready);
   const [address, setAddress] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -49,8 +49,13 @@ export function AccountProofPanel() {
   return (
     <div className="space-y-6">
       <form onSubmit={onSubmit} className="space-y-3" aria-label="Account proof lookup">
-        <label htmlFor="proof-address" className="block space-y-1">
-          <span className="text-xs font-medium uppercase tracking-wide text-[var(--text-muted)]">Account id</span>
+        <div className="space-y-1">
+          <label
+            htmlFor="proof-address"
+            className="block text-xs font-medium uppercase tracking-wide text-[var(--text-muted)]"
+          >
+            Account id
+          </label>
           <input
             id="proof-address"
             name="address"
@@ -61,7 +66,7 @@ export function AccountProofPanel() {
             spellCheck={false}
             className="hash min-h-10 w-full rounded-lg border border-[var(--border-color)] bg-boing-navy-mid/80 px-3 py-2 font-mono text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-network-primary focus:outline-none focus:ring-1 focus:ring-network-primary"
           />
-        </label>
+        </div>
         <div className="flex flex-wrap items-center gap-3">
           <button
             type="submit"
@@ -85,7 +90,8 @@ export function AccountProofPanel() {
       <p className="text-xs leading-relaxed text-[var(--text-muted)]" data-testid="proof-trust-note">
         The node verifies its own proof, so a valid result means the proof is internally consistent and ends at the
         stated root. Matching that root to a block header ties it to chain history; for a trust-minimized check,
-        repeat against a second, independent node. {describeStorageTree(result?.headHeight ?? 0, activation)}
+        repeat against a second, independent node.{" "}
+        {result ? describeStorageTree(result.headHeight, activation) : describeActivationStatus(headHeight, activation).summary}
       </p>
     </div>
   );

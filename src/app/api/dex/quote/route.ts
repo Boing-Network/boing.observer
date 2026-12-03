@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { fetchCpRoutingFromDirectoryLogs } from "@boing-network/boing-sdk";
-import { BoingRpcError } from "@boing-network/boing-sdk";
-import { validateHex32 } from "@boing-network/boing-sdk";
-import { createServerBoingClient } from "@/lib/server-boing-client";
+import { fetchCpRoutingFromDirectoryLogs, validateHex32 } from "@boing-network/boing-sdk";
+import { rpcErrorHttpResponse } from "@/lib/api-rpc-error";
+import { withServerBoingClientFailover } from "@/lib/server-boing-client";
 import { isMainnetConfigured } from "@/lib/rpc-client";
 import type { NetworkId } from "@/lib/rpc-types";
 
@@ -60,54 +59,49 @@ export async function POST(req: NextRequest) {
   const logsMode = body.logs === "full" ? "full" : "recent";
 
   try {
-    const client = createServerBoingClient(network);
-    const info = await client.getNetworkInfo();
-    const head = info.head_height;
-    const registerLogs =
-      logsMode === "full"
-        ? { fromBlock: 0, toBlock: head }
-        : { fromBlock: Math.max(0, head - 127), toBlock: head };
+    return await withServerBoingClientFailover(network, async (client) => {
+      const info = await client.getNetworkInfo();
+      const head = info.head_height;
+      const registerLogs =
+        logsMode === "full"
+          ? { fromBlock: 0, toBlock: head }
+          : { fromBlock: Math.max(0, head - 127), toBlock: head };
 
-    const { snapshot, venues, routes } = await fetchCpRoutingFromDirectoryLogs(client, tin, tout, amountIn, {
-      registerLogs,
-      hydrateConcurrency: 4,
-      maxHops: 3,
-      maxRoutes: 16,
-    });
+      const { snapshot, venues, routes } = await fetchCpRoutingFromDirectoryLogs(client, tin, tout, amountIn, {
+        registerLogs,
+        hydrateConcurrency: 4,
+        maxHops: 3,
+        maxRoutes: 16,
+      });
 
-    const serializedRoutes = routes.map((r) => ({
-      amountIn: r.amountIn.toString(),
-      amountOut: r.amountOut.toString(),
-      tokenInHex: r.tokenInHex,
-      tokenOutHex: r.tokenOutHex,
-      hops: r.hops.map((h) => ({
-        poolHex: h.venue.poolHex,
-        tokenAHex: h.venue.tokenAHex,
-        tokenBHex: h.venue.tokenBHex,
-        tokenInHex: h.tokenInHex,
-        tokenOutHex: h.tokenOutHex,
-        amountIn: h.amountIn.toString(),
-        amountOut: h.amountOut.toString(),
-        directionForSwapCalldata: h.directionForSwapCalldata.toString(),
-        feeBps: h.venue.feeBps.toString(),
-      })),
-    }));
+      const serializedRoutes = routes.map((r) => ({
+        amountIn: r.amountIn.toString(),
+        amountOut: r.amountOut.toString(),
+        tokenInHex: r.tokenInHex,
+        tokenOutHex: r.tokenOutHex,
+        hops: r.hops.map((h) => ({
+          poolHex: h.venue.poolHex,
+          tokenAHex: h.venue.tokenAHex,
+          tokenBHex: h.venue.tokenBHex,
+          tokenInHex: h.tokenInHex,
+          tokenOutHex: h.tokenOutHex,
+          amountIn: h.amountIn.toString(),
+          amountOut: h.amountOut.toString(),
+          directionForSwapCalldata: h.directionForSwapCalldata.toString(),
+          feeBps: h.venue.feeBps.toString(),
+        })),
+      }));
 
-    return NextResponse.json({
-      chainId: snapshot.chainId,
-      headHeight: snapshot.headHeight,
-      pairsCount: snapshot.pairsCount !== null ? snapshot.pairsCount.toString() : null,
-      logsMode,
-      venueCount: venues.length,
-      routes: serializedRoutes,
+      return NextResponse.json({
+        chainId: snapshot.chainId,
+        headHeight: snapshot.headHeight,
+        pairsCount: snapshot.pairsCount !== null ? snapshot.pairsCount.toString() : null,
+        logsMode,
+        venueCount: venues.length,
+        routes: serializedRoutes,
+      });
     });
   } catch (e) {
-    const message =
-      e instanceof BoingRpcError
-        ? `${e.message} (RPC ${e.method ?? "?"})`
-        : e instanceof Error
-          ? e.message
-          : "Unknown error";
-    return NextResponse.json({ error: message }, { status: 502 });
+    return rpcErrorHttpResponse(e);
   }
 }

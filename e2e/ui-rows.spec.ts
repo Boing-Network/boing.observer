@@ -1,4 +1,4 @@
-import { test, expect, type Page, type Route } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { installMinimalRpcMocks } from "./fixtures/rpc-mock";
 
 const SENDER = "aa".repeat(32);
@@ -51,52 +51,30 @@ function block(mode: Mode) {
   };
 }
 
-/** Layer fee-policy / block / account mocks over the minimal explorer mocks (later routes win). */
+/** Layer fee-policy / block / account mocks over the minimal explorer mocks (batch-safe). */
 async function install(page: Page, mode: Mode, account?: Record<string, unknown>) {
-  await installMinimalRpcMocks(page);
-  await page.route("**/api/rpc", async (route: Route) => {
-    if (route.request().method() !== "POST") return route.fallback();
-    let body: { id?: number; method?: string; params?: unknown[] } = {};
-    try {
-      body = JSON.parse(route.request().postData() ?? "{}");
-    } catch {
-      return route.fallback();
-    }
-    const id = typeof body.id === "number" ? body.id : 0;
-    const ok = (result: unknown) =>
-      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ jsonrpc: "2.0", id, result }) });
-    switch (body.method) {
-      case "boing_getNetworkInfo":
-        return ok({
-          head_height: HEIGHT + 5,
-          end_user: {},
-          ...(mode.feePolicy ? { native_currency: { decimals: 18, base_units_from_height: 1050 } } : {}),
-        });
-      case "boing_getNetworkFeePolicy":
-        if (!mode.feePolicy) {
-          return route.fulfill({
-            status: 200,
-            contentType: "application/json",
-            body: JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32601, message: "Method not found" } }),
-          });
-        }
-        return ok(FEE_POLICY);
-      case "boing_getTransactionReceipt": {
-        const want = String(body.params?.[0] ?? "").replace(/^0x/, "");
-        if (want === TX_OK) return ok({ tx_id: TX_OK, block_height: HEIGHT, tx_index: 0, success: true, gas_used: 21000 });
-        if (want === TX_FAILED)
-          return ok({ tx_id: TX_FAILED, block_height: HEIGHT, tx_index: 1, success: false, gas_used: 21000, error: "revert" });
-        return ok(null);
+  await installMinimalRpcMocks(page, {
+    boing_getNetworkInfo: () => ({
+      head_height: HEIGHT + 5,
+      end_user: {},
+      ...(mode.feePolicy ? { native_currency: { decimals: 18, base_units_from_height: 1050 } } : {}),
+    }),
+    boing_getNetworkFeePolicy: () => {
+      if (!mode.feePolicy) {
+        return { __error: { code: -32601, message: "Method not found" } };
       }
-      case "boing_getBlockByHeight":
-        return ok(Number(body.params?.[0]) === HEIGHT ? block(mode) : null);
-      case "boing_getAccount":
-        return ok(account ?? { balance: "0", nonce: 0, stake: "0" });
-      case "boing_chainHeight":
-        return ok(HEIGHT + 5);
-      default:
-        return route.fallback();
-    }
+      return FEE_POLICY;
+    },
+    boing_getTransactionReceipt: (params) => {
+      const want = String(params?.[0] ?? "").replace(/^0x/, "");
+      if (want === TX_OK) return { tx_id: TX_OK, block_height: HEIGHT, tx_index: 0, success: true, gas_used: 21000 };
+      if (want === TX_FAILED)
+        return { tx_id: TX_FAILED, block_height: HEIGHT, tx_index: 1, success: false, gas_used: 21000, error: "revert" };
+      return null;
+    },
+    boing_getBlockByHeight: (params) => (Number(params?.[0]) === HEIGHT ? block(mode) : null),
+    boing_getAccount: () => account ?? { balance: "0", nonce: 0, stake: "0" },
+    boing_chainHeight: () => HEIGHT + 5,
   });
 }
 
@@ -165,6 +143,8 @@ test.describe("account pending unbond", () => {
     await expect(row).toBeVisible({ timeout: 20_000 });
     await expect(row).toContainText("3");
     await expect(row).toContainText("#4321");
+    await expect(page.getByText(/Unbonding balance/i)).toBeVisible();
+    await expect(page.getByText(/100\.0% unbonding/i)).toBeVisible();
   });
 
   test("hides the unbonding row when nothing is pending", async ({ page }) => {

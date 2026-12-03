@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { BoingRpcError } from "@boing-network/boing-sdk";
+import { rpcErrorHttpResponse } from "@/lib/api-rpc-error";
 import { CANONICAL_TESTNET_CONTRACTS } from "@/lib/contract-identify";
 import { resolveContractInterface } from "@/lib/contract-interface-resolve";
 import { resolveNativeDexFactoryForExplorer } from "@/lib/resolve-native-dex-factory";
-import { createServerBoingClient } from "@/lib/server-boing-client";
+import { withServerBoingClientFailover } from "@/lib/server-boing-client";
 import { isMainnetConfigured } from "@/lib/rpc-client";
 import { normalizeHex64, type NetworkId } from "@/lib/rpc-types";
 import { createRpcCaller, fetchTokenMetadata, fetchVaultMeta, mergeTokenMeta, MAX_TOKEN_LOOKUPS } from "@/lib/tx-context-rpc";
@@ -34,40 +34,41 @@ function h64(v: string): string {
 }
 
 async function loadDirectory(network: NetworkId): Promise<Directory> {
-  const client = createServerBoingClient(network);
-  const factory = await resolveNativeDexFactoryForExplorer(client);
-  const dir: Directory = { at: Date.now(), pools: {}, tokens: {} };
-  if (!factory) return dir;
-  let cursor: string | null = null;
-  for (let i = 0; i < MAX_PAGES; i++) {
-    const page = await client.listDexPoolsPage({ factory, cursor, limit: 200, light: true });
-    for (const p of page.pools) {
-      const id = h64(p.poolHex);
-      const a = h64(p.tokenAHex);
-      const b = h64(p.tokenBHex);
-      if (id && a && b) dir.pools[id] = { tokenA: a, tokenB: b, feeBps: typeof p.feeBps === "number" ? p.feeBps : null };
+  return withServerBoingClientFailover(network, async (client) => {
+    const factory = await resolveNativeDexFactoryForExplorer(client);
+    const dir: Directory = { at: Date.now(), pools: {}, tokens: {} };
+    if (!factory) return dir;
+    let cursor: string | null = null;
+    for (let i = 0; i < MAX_PAGES; i++) {
+      const page = await client.listDexPoolsPage({ factory, cursor, limit: 200, light: true });
+      for (const p of page.pools) {
+        const id = h64(p.poolHex);
+        const a = h64(p.tokenAHex);
+        const b = h64(p.tokenBHex);
+        if (id && a && b) dir.pools[id] = { tokenA: a, tokenB: b, feeBps: typeof p.feeBps === "number" ? p.feeBps : null };
+      }
+      cursor = page.nextCursor;
+      if (!cursor) break;
     }
-    cursor = page.nextCursor;
-    if (!cursor) break;
-  }
-  cursor = null;
-  for (let i = 0; i < MAX_PAGES; i++) {
-    const page = await client.listDexTokensPage({ factory, cursor, limit: 200 });
-    for (const t of page.tokens) {
-      const id = h64(t.id);
-      if (!id) continue;
-      // Pool-only placeholders ("Pool token 0x…") carry no real name; keep decimals only.
-      const abbrev = t.metadataSource === "abbrev";
-      dir.tokens[id] = {
-        symbol: abbrev ? null : t.symbol || null,
-        name: abbrev ? null : t.name || null,
-        decimals: typeof t.decimals === "number" ? t.decimals : null,
-      };
+    cursor = null;
+    for (let i = 0; i < MAX_PAGES; i++) {
+      const page = await client.listDexTokensPage({ factory, cursor, limit: 200 });
+      for (const t of page.tokens) {
+        const id = h64(t.id);
+        if (!id) continue;
+        // Pool-only placeholders ("Pool token 0x…") carry no real name; keep decimals only.
+        const abbrev = t.metadataSource === "abbrev";
+        dir.tokens[id] = {
+          symbol: abbrev ? null : t.symbol || null,
+          name: abbrev ? null : t.name || null,
+          decimals: typeof t.decimals === "number" ? t.decimals : null,
+        };
+      }
+      cursor = page.nextCursor;
+      if (!cursor) break;
     }
-    cursor = page.nextCursor;
-    if (!cursor) break;
-  }
-  return dir;
+    return dir;
+  });
 }
 
 async function getDirectory(network: NetworkId, needIds: string[]): Promise<Directory> {
@@ -129,8 +130,8 @@ export async function GET(req: NextRequest) {
     }
 
     const call = createRpcCaller(network);
-    // LP vault v2: the pool and token pair live in the vault's own storage.
-    if (contract && out.contract?.interfaceId === "lp-vault-v2") {
+    // LP vault v2 / v3: the pool and token pair live in the vault's own storage (slots 0xe2..0xe4).
+    if (contract && (out.contract?.interfaceId === "lp-vault-v2" || out.contract?.interfaceId === "lp-vault-v3")) {
       try {
         const v = await fetchVaultMeta(network, contract, call);
         if (v) out.vaults[contract] = v;
@@ -167,8 +168,7 @@ export async function GET(req: NextRequest) {
       if (m) out.tokens[id] = m;
     }
   } catch (e) {
-    const message = e instanceof BoingRpcError ? `${e.message} (RPC ${e.method ?? "?"})` : e instanceof Error ? e.message : "Unknown error";
-    return NextResponse.json({ error: message }, { status: 502 });
+    return rpcErrorHttpResponse(e);
   }
   return NextResponse.json(out, { headers: { "cache-control": "public, max-age=30" } });
 }

@@ -4,10 +4,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useNetwork } from "@/context/network-context";
+import { explorerPathHref } from "@/lib/explorer-href";
 import { NAV_GROUPS, navItemIsActive } from "@/lib/nav";
 import { BOING_APPS } from "@/components/boing-apps-menu";
 
 export function MobileMenu() {
+  const { network } = useNetwork();
   const [open, setOpen] = useState(false);
   const pathname = usePathname() || "/";
   const menuButtonRef = useRef<HTMLButtonElement>(null);
@@ -91,7 +94,7 @@ export function MobileMenu() {
             id="mobile-nav-panel"
             role="dialog"
             aria-modal="true"
-            aria-label="Site navigation and search"
+            aria-label="Site navigation"
             className="absolute inset-y-0 right-0 flex h-full w-[min(100vw,22rem)] max-w-full flex-col border-l border-[var(--nav-border)] bg-[color-mix(in_srgb,var(--card-bg)_96%,transparent)] shadow-2xl backdrop-blur-xl"
             style={{
               paddingTop: "max(0.75rem, env(safe-area-inset-top))",
@@ -143,7 +146,7 @@ export function MobileMenu() {
                               </a>
                             ) : (
                               <Link
-                                href={item.href}
+                                href={explorerPathHref(item.href, network)}
                                 className={className}
                                 aria-current={active ? "page" : undefined}
                                 onClick={() => setOpen(false)}

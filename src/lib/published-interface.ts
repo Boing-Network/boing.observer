@@ -208,12 +208,123 @@ export type PublishedInterface = {
 
 type Fetcher = (url: string) => Promise<{ ok: boolean; status: number; bytes: Uint8Array }>;
 
+function parseIpv4Octets(host: string): [number, number, number, number] | null {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (!m) return null;
+  const nums = [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4])] as [number, number, number, number];
+  if (nums.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return null;
+  return nums;
+}
+
+function isDisallowedIpv4(o: [number, number, number, number]): boolean {
+  const [a, b] = o;
+  if (a === 0 || a === 10 || a === 127) return true; // 0.0.0.0/8, 10.0.0.0/8, 127.0.0.0/8
+  if (a === 169 && b === 254) return true; // 169.254.0.0/16 link-local / cloud metadata
+  if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12
+  if (a === 192 && b === 168) return true; // 192.168.0.0/16
+  if (a === 100 && b >= 64 && b <= 127) return true; // 100.64.0.0/10 CGNAT
+  if (a === 192 && b === 0 && (o[2] === 0 || o[2] === 2)) return true; // IETF protocol / TEST-NET-1
+  if (a >= 224) return true; // multicast / reserved
+  return false;
+}
+
+/** True when `hostname` targets loopback, link-local, private networks, or internal DNS names. */
+export function isDisallowedExternalHost(hostname: string): boolean {
+  const host = hostname.trim().toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+  if (!host) return true;
+  if (
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal") ||
+    host.endsWith(".home.arpa")
+  ) {
+    return true;
+  }
+  const v4 = parseIpv4Octets(host);
+  if (v4) return isDisallowedIpv4(v4);
+  if (host.includes(":")) {
+    // IPv6 literals: loopback ::1, unspecified ::, ULA fc00::/7, link-local fe80::/10, IPv4-mapped ::ffff:x.x.x.x
+    const noZone = host.split("%")[0] ?? host;
+    if (noZone === "::" || noZone === "::1" || noZone === "0:0:0:0:0:0:0:1") return true;
+    const v4Mapped = /^::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/.exec(noZone);
+    if (v4Mapped) {
+      const mapped = parseIpv4Octets(v4Mapped[1]!);
+      return !mapped || isDisallowedIpv4(mapped);
+    }
+    const firstHextet = noZone.split(":")[0] || "0";
+    const firstVal = Number.parseInt(firstHextet, 16);
+    if (Number.isFinite(firstVal)) {
+      if ((firstVal & 0xfe00) === 0xfc00) return true; // fc00::/7 unique local
+      if ((firstVal & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
+      if ((firstVal & 0xff00) === 0xff00) return true; // ff00::/8 multicast
+    }
+    // ::ffff:7f00:1 style hex IPv4-mapped loopback/private
+    if (noZone.startsWith("::ffff:")) return true;
+  }
+  return false;
+}
+
+async function readBytesCapped(res: Response, maxBytes: number): Promise<Uint8Array> {
+  const declared = Number(res.headers.get("content-length") ?? "");
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    await res.body?.cancel().catch(() => undefined);
+    throw new Error("too large");
+  }
+  if (!res.body) {
+    const ab = await res.arrayBuffer();
+    if (ab.byteLength > maxBytes) throw new Error("too large");
+    return new Uint8Array(ab);
+  }
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw new Error("too large");
+      }
+      chunks.push(value);
+    }
+  } catch (e) {
+    await reader.cancel().catch(() => undefined);
+    throw e;
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+}
+
 const defaultFetcher: Fetcher = async (url) => {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new Error("invalid interface URI");
+  }
+  if (parsed.protocol !== "https:") {
+    throw new Error("only https URIs allowed");
+  }
+  if (isDisallowedExternalHost(parsed.hostname)) {
+    throw new Error("blocked private or local host");
+  }
   const ctl = new AbortController();
   const t = setTimeout(() => ctl.abort(), 6000);
   try {
-    const r = await fetch(url, { signal: ctl.signal, headers: { accept: "application/json" } });
-    const buf = new Uint8Array(await r.arrayBuffer());
+    const r = await fetch(parsed.toString(), {
+      signal: ctl.signal,
+      redirect: "error",
+      headers: { accept: "application/json" },
+    });
+    const buf = await readBytesCapped(r, MAX_JSON_BYTES);
     return { ok: r.ok, status: r.status, bytes: buf };
   } finally {
     clearTimeout(t);

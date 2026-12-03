@@ -5,7 +5,7 @@ Short, current-state notes for the next maintainer or agent. Setup, env vars, sc
 [boing.network](https://github.com/Boing-Network/boing.network) repo (`docs/`, `crates/boing-node/src/rpc.rs`,
 `crates/boing-node/schemas/developer_api.json`).
 
-Last reviewed against boing.network `main` and the public testnet: 2026-10-29.
+Last reviewed against boing.network `main` and `@boing-network/boing-sdk@^0.7.0`: 2026-12-03.
 
 ## What this is
 
@@ -34,17 +34,13 @@ Search accepts: block height, 64-hex block hash / tx id / account (resolved by R
 
 - Browser -> same-origin `POST /api/rpc` -> upstream node (never direct; avoids CORS).
 - Proxy policy (`src/lib/rpc-proxy-policy.ts`, `src/app/api/rpc/route.ts`):
-  allow-list of read methods plus `boing_faucetRequest`, name methods and `boing_simulateContractCall` (no transaction submit), `params` must be an array of <= 8,
-  `id` coerced to a safe integer, batches rejected, 1 MiB request cap (bytes), **6 MiB response cap** (same as public
-  `testnet-rpc` gateway), incomplete / non-JSON upstream bodies rejected, 30 s upstream timeout,
-  failover on 403 / 502-504 / 521-526 / 530 and Cloudflare challenge pages. Non-allowed methods get a JSON-RPC
-  `-32601` error. No failover on `Method not found`. Hosted fallback is **`boing-testnet-1` only** (`boing-testnet-2` retired).
-- **Slim block fetches:** UI calls `getBlockByHeight` / `ByHash` with `include_code=false` so PutBlob/deploy payloads stay
-  stubs under the gateway cap; block pages may restore small ContractCall calldata afterward.
+  strict UI-only allow-list covering only the read-only methods invoked by the browser UI plus `boing_faucetRequest` (no transaction submit / no raw `boing_getBlob` / no operator writes / no uncalled heavy DAS, BLS, log, or indexer methods). `params` must be an array of <= 8, `id` coerced to a safe integer, **read-only batches of 1–32 items allowed** (`boing_faucetRequest`, `boing_qaCheck`, `boing_simulateContractCall` forbidden in batches) and **weighted by item count in the rate limiter** (middleware + `/api/rpc` charge 1 token per batch item across in-memory and Workers bindings), 1 MiB request cap (bytes), **6 MiB response cap** (same as public `testnet-rpc` gateway), incomplete / Cloudflare plain-text / HTML upstream bodies rejected via `src/lib/safe-json.ts`, 30 s upstream timeout. **Proxy changelog note:** upstream **429** + `Retry-After` now returns **HTTP `429` + `Retry-After`** (with a JSON-RPC `-32016` error body) instead of HTTP `200`, and protocol rejections propagate without failover; failover triggers only on 403 / 502-504 / 521-526 / 530, Cloudflare challenges, or `-32000`. Non-allowed methods get JSON-RPC `-32601` (both single and inside read batches). Hosted fallback is **`boing-testnet-1` only** (`boing-testnet-2` retired).
+- **Slim block fetches & bounded batching:** `src/lib/rpc-client.ts` (`rpcBatchCall`, with `mapPool` fallback concurrency capped at 4), `src/lib/rpc-methods.ts` (`fetchRecentBlocks`), and server scanners (`src/lib/batch-blocks.ts`, max 32 blocks per HTTP POST, binary-split fallback for oversized blocks, strict HTTP call budget) fetch `boing_getBlockByHeight` with `include_code=false` so PutBlob/deploy payloads stay `{ omitted, size, hash }` stubs under the gateway cap and Cloudflare Worker 50-subrequest limit. Deploy addresses (including CREATE2) predict directly from `{ omitted, size, hash }` using `@noble/hashes/blake3`. Block/NFT pages selectively hydrate full calldata (`includeCode=true`) only for matching transactions.
+- **Fixed-path node probes:** `GET /api/node/probes?network=testnet|mainnet` queries only configured RPC origins for `/live.json` → `/live` and `/ready.json` → `/ready` (never arbitrary URLs), enforces an 8 KiB response cap + `redirect: "error"`, surfaces node `503` readiness reasons (e.g. `below_min_peers`) while failing over on gateway errors (`403`/`502`/`504`/`520`–`526`/`530`/proxy HTML `503`), and propagates `429` + `Retry-After`. Surfaced in `/tools/node-health`.
 - **Blob download:** `GET /api/blob/download` (Fly-direct, not the gateway) — Phase 34 wallet proof for publisher/grantee;
   operator / `BOING_BLOB_DOWNLOAD_TOKENS` override. `GET /api/blob/access` → `boing_getBlobAccess`.
-- Server routes under `/api/*` call upstream directly with `createServerBoingClient` / `rpcCall`. They are **not**
-  bound by the proxy allow-list, so each validates `network` (`testnet|mainnet`) and 32-byte hex ids itself.
+- **WebSocket (`GET /ws` `newHeads`) boundary:** Upstream `boing-node` exposes `GET /ws` (`newHeads`), but boing.observer intentionally keeps same-origin HTTP polling (`HOME_REFRESH_MS = 30_000`) through `/api/rpc`: `src/lib/csp.ts` locks `connect-src 'self'`, OpenNext on Cloudflare Workers has no stateful `/ws` relay without dedicated Durable Object Upgrade routing, and the home latest-blocks cadence is settled at 30–60 s (`AGENTS.md`).
+- Server routes under `/api/*` call upstream via `createServerBoingClient` / `withServerBoingClientFailover` / `createRpcCaller` so failover works consistently across routes, validate `network` (`testnet|mainnet`) and 32-byte hex ids, preserve HTTP `429` + `Retry-After` and JSON-RPC `-32057` (`403`) via `src/lib/api-rpc-error.ts` (`rpcErrorHttpResponse`, including `/api/contract/interface`), parse external bodies with `readJsonSafe`, bound streaming request/response bodies (`readTextCapped` in `src/lib/bounded-body.ts`, including `/api/csp-report`), bound off-chain interface fetches (`https:`, `redirect: "error"`, SSRF host check, streaming 128 KiB cap in `src/lib/published-interface.ts`), and skip caching failed RPC lookups in `src/lib/contract-interface-resolve.ts`.
 - Client cache: `src/lib/rpc-cache.ts` (`cachedRpc`, bounded to 500 entries, TTL per call, failed entries evicted).
 - Durable token index cache: `src/lib/token-index/*` (disk, default TTL 600 s, disabled with
   `TOKEN_INDEX_CACHE_DIR=off`; silently no-ops on read-only filesystems such as Workers).
@@ -65,11 +61,13 @@ Search accepts: block height, 64-hex block hash / tx id / account (resolved by R
 | Priority tips | Block `priority_tips` aligned with `transactions` (omitted when empty); u128 as number or decimal string. Decoded in `src/lib/priority-tips.ts`; `src/lib/block-normalize.ts` tolerates an absent / short / over-long `priority_tips` and falls back to a per-tx `priority_tip`. Shown on block and tx pages. |
 | Submit rejections | `rpcCall` throws `BoingRpcCallError` (`src/lib/rpc-error.ts`) keeping JSON-RPC `code`, `data`, HTTP status and `Retry-After`. `describeRpcRejection` turns `unknown_sender`, `stale_nonce`, `insufficient_fee`, `already_in_mempool`, `free_pending_limit`, `free_tx_balance_gate`, `native_value_not_active` and the QA codes (-32050..-32057) into user-facing text (used by `getFriendlyRpcErrorMessage`, `mapWalletErrorToUi` and the QA vote gate). |
 | Block fields | `receipts_root`, `blobs_root`, `signatures` typed and displayed. |
-| Accounts | `pending_unbond`, `pending_unbond_boing`, `unbond_unlock_height` typed and shown. |
-| Contract bytecode | `boing_getContractCode` first, deploy-search fallback for older nodes. |
+| Accounts | `balance`, `nonce`, `stake`, `pending_unbond`, `pending_unbond_boing`, `unbond_unlock_height` typed and shown across account summary and `AccountBalanceMix` (Liquid / Staked / Unbonding). |
+| Network info & supply | `boing_getNetworkInfo` types `chain_native` (`total_native_held`, `total_balance`, `total_stake`, `account_count`, `as_of_height`), treasury account/balance, and consensus activation heights (`account_tree_v3`, `qa_canonical`, `vm_hardening`, `vm_jump_strict`, `equivocation_slash`, `liveness_slash`, `governance_consensus_tx`, `blake3_opcode`); `NetworkChainContext` renders live ledger totals alongside `rpc.not_available_note`. |
+| QA governance config | `QaPoolConfigResult` types `dev_open_voting`, `public_membership`, `reward_per_counted_vote`, `min_voter_stake`, `min_quorum_votes`, `pay_abstain`, `review_window_blocks`, and `source`; `/qa` and `QaReviewerSessionPanel` display live reward/stake/quorum parameters dynamically. |
+| Contract bytecode | `boing_getContractCode` first, deploy-search fallback for older nodes (works on slim blocks with `{ omitted, size, hash }` CREATE2 + nonce derivation). Canonical addresses & v0.7.0 SDK templates (`fungible v1–v4`, `wrapped-boing`, `nft-v4`, `soulbound-items`, `pool v1–v12`, `lp-vault-v2/v3`, `dex-factory-v2`, `dex-create-and-seed`, `linked-nft-registry v1/v2`) import directly from `@boing-network/boing-sdk`. |
 | Chain IDs | testnet `0x1b01` (6913), mainnet `0x1b02` (6914): wallet convention, not in block headers. |
-| Tx payloads | Decoded through the SDK payload catalog (incl. names, PutBlob, Grant/RevokeBlobDownload). Unknown payload types render as raw. Multi-tx block views group consecutive same-kind + same-signer txs. |
-| Slim blocks / gateway | Explorer uses `include_code=false`; public gateway + `/api/rpc` refuse >6 MiB / truncated JSON. |
+| Tx payloads | Decoded through `@boing-network/boing-sdk@^0.7.0` payload catalog + `src/lib/tx-decode.ts` (names, PutBlob, Grant/RevokeBlobDownload, wBOING wrap/unwrap, soulbound burn, LP vault v2/v3). Native call/transfer amounts display exact precision (`full`) rather than 4-decimal truncation. |
+| Slim blocks / gateway | Explorer uses `include_code=false`; public gateway + `/api/rpc` refuse >6 MiB / truncated JSON; client and API routes use `readJsonSafe` to handle plain-text `error code: 1101` / HTML errors gracefully. |
 | Blob download ACL | Phase 34 wallet proof + operator override on PutBlob panels; see docs/OPERATIONS.md. |
 | Testnet backends | `HOSTED_TESTNET_RPC_FALLBACKS` = `boing-testnet-1` only; t2 destroyed. |
 | Linked NFT/token registry | **v2** `0xf704485a...55dd` (salt `BOING_NFT_TOKEN_LINK_REG_V2`, selectors `0xE0`-`0xE8`, `claim_self 0xE7`, `get_asset_deployer 0xE8`). v1 `0xebf9f019...3dd8` is superseded but still recognised. |
@@ -109,11 +107,10 @@ The explorer connects a wallet for:
 
 ## Indexing boundary (OBS-1)
 
-Explorer pages aggregate from RPC with real limits (receipt caps, bounded block windows, timeouts). Durable,
+Explorer pages aggregate from RPC with real limits (receipt caps, bounded block windows <= 1024 blocks via batched `<= 32`-item JSON-RPC requests keeping Worker HTTP subrequests <= 34, timeouts). Durable,
 chain-wide indexing is a separate concern. Today the only durable index is the optional **NFT owner indexer**
-Worker (`boing.network/workers/nft-owner-indexer`) behind `NFT_OWNER_INDEXER_URL`;
-`boing_getAccountTransactions` (cursor paged, newest first) is preferred for account history, with a block-scan
-fallback.
+Worker (`boing.network/workers/nft-owner-indexer`) behind `NFT_OWNER_INDEXER_URL` (testnet) and `NFT_OWNER_INDEXER_URL_MAINNET` (mainnet);
+`boing_getAccountTransactions` (cursor paged, newest first) is trusted whenever supported by the node (even for 0-tx accounts) unless `?source=scan` is requested.
 
 ## Known gaps / backlog (highest value first)
 

@@ -76,6 +76,45 @@ test.describe("contract functions (mocked API)", () => {
     await expect(section.getByTestId("contract-code-hash")).toBeVisible();
     await expect(section.getByTestId("contract-code-info")).not.toContainText("Deployed by");
   });
+
+  test("shows a retryable alert on interface failure and recovers when retried", async ({ page }) => {
+    let calls = 0;
+    await page.route("**/api/contract/interface**", (route) => {
+      calls += 1;
+      if (calls === 1) {
+        return route.fulfill({
+          status: 502,
+          contentType: "application/json",
+          body: JSON.stringify({ error: "Upstream RPC temporarily unavailable" }),
+        });
+      }
+      return route.fulfill({
+        json: {
+          address: "ab".repeat(32),
+          source: "selectors",
+          interfaceId: "fungible-v1",
+          label: "Recovered token",
+          summary: null,
+          docsUrl: null,
+          functions: [{ selector: 1, name: "transfer", params: [], kind: "write", description: "Transfer.", access: "Anyone." }],
+          decodedSelectors: [1],
+          unknownSelectors: [],
+          code: { deployer: null, height: null, txIndex: null, sizeBytes: 120 },
+          notes: [],
+          calledAsContract: true,
+          callCount: 1,
+        },
+      });
+    });
+
+    await page.goto(`/account/${"ab".repeat(32)}?network=testnet`);
+    const errBox = page.getByTestId("contract-functions-error");
+    await expect(errBox).toBeVisible({ timeout: 20_000 });
+    await expect(errBox).toContainText(/Upstream RPC temporarily unavailable/i);
+    await errBox.getByRole("button", { name: "Retry" }).click();
+    await expect(page.getByTestId("contract-functions")).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId("contract-interface-label")).toContainText("Recovered token");
+  });
 });
 
 test.describe("contract functions (live testnet)", () => {

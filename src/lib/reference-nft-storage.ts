@@ -1,5 +1,6 @@
 import { bytesToHex, hexToBytes, validateHex32 } from "@boing-network/boing-sdk";
 import { resolveImageUrlFromSources, extractHttpOrIpfsUrl } from "@/lib/extract-media-url";
+import { readJsonSafe } from "@/lib/safe-json";
 
 /** Mirrors `REF_NFT_OWNER_STORAGE_XOR` in `boing-execution` `reference_nft.rs`. */
 const REF_NFT_OWNER_STORAGE_XOR_HEX = validateHex32(
@@ -81,7 +82,9 @@ export async function fetchFirstMetadataJson(
         signal: AbortSignal.timeout(6_000),
       });
       if (!res.ok) continue;
-      const json = (await res.json()) as unknown;
+      const parsed = await readJsonSafe<unknown>(res);
+      if (!parsed.ok) continue;
+      const json = parsed.data;
       let imageUrl: string | null = null;
       if (json && typeof json === "object" && !Array.isArray(json)) {
         const o = json as Record<string, unknown>;

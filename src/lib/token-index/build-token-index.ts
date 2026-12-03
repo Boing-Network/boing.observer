@@ -3,9 +3,9 @@ import "server-only";
 import type { BoingClient } from "@boing-network/boing-sdk";
 import {
   buildNativeDexIntegrationOverridesFromProcessEnv,
-  fetchBlocksWithReceiptsForHeightRange,
   fetchNativeDexDirectorySnapshot,
 } from "@boing-network/boing-sdk";
+import { fetchBlocksRangeBatched, type BatchedBlockBundle } from "@/lib/batch-blocks";
 import { tryPredictDeployedContractAddressFromDeployTx } from "@/lib/deploy-contract-address";
 import { receiptReturnDataHex, tryParseCreatedAccountIdFromDeployReturnData } from "@/lib/deploy-receipt";
 import { parseAssetDisplayMetadata } from "@/lib/extract-media-url";
@@ -23,6 +23,8 @@ import {
 import type { TokenIndexAssetKind, TokenIndexJsonEntry, TokenIndexResult } from "./types";
 
 export type { TokenIndexAssetKind, TokenIndexJsonEntry, TokenIndexResult } from "./types";
+
+const MAX_OFFCHAIN_META_FETCHES_PER_BUILD = 8;
 
 type MutableEntry = {
   address: string;
@@ -112,13 +114,84 @@ function applyDexToken(map: Map<string, MutableEntry>, tokenHexWith0x: string, b
   }
 }
 
-/** Inclusive height range; uses parallel block fetches (see `maxConcurrent`). */
+export function extractDeployEntriesFromBundles(
+  bundles: readonly BatchedBlockBundle[],
+): {
+  entries: TokenIndexJsonEntry[];
+  deployTxSeen: number;
+  deployIndexed: number;
+} {
+  const map = new Map<string, MutableEntry>();
+  let deployTxSeen = 0;
+  let deployIndexed = 0;
+
+  for (const bundle of bundles) {
+    const block = bundle.block;
+    const txs = (block.transactions ?? []) as Array<{ sender?: unknown; nonce?: unknown; payload?: unknown }>;
+    const receipts = block.receipts ?? [];
+    const height = bundle.height;
+
+    for (let i = 0; i < txs.length; i++) {
+      const tx = txs[i];
+      if (!tx || tx.payload === undefined) continue;
+      const kind = getTxPayloadKind(tx.payload);
+      if (!isContractDeployPayloadKind(kind)) continue;
+      deployTxSeen += 1;
+      const receipt = receipts[i] ?? null;
+      if (receipt && receipt.success === false) continue;
+      const addr =
+        tryParseCreatedAccountIdFromDeployReturnData(receiptReturnDataHex(receipt)) ??
+        tryPredictDeployedContractAddressFromDeployTx(tx, tx.payload);
+      if (!addr) continue;
+      deployIndexed += 1;
+      const inner = getTxPayloadInner(tx.payload);
+      const purpose =
+        typeof inner.purpose_category === "string" ? inner.purpose_category : null;
+      const assetName = typeof inner.asset_name === "string" ? inner.asset_name : null;
+      const assetSymbol = typeof inner.asset_symbol === "string" ? inner.asset_symbol : null;
+      const deployer = hexForLink(tx.sender) || null;
+      const txId = receipt ? normalizeTxId(receipt.tx_id) : null;
+      const descriptionHash = descriptionHashToHex64(inner.description_hash);
+
+      applyDeployRow(map, {
+        address: addr,
+        blockHeight: height,
+        txId,
+        deployer,
+        purposeCategory: purpose,
+        assetName,
+        assetSymbol,
+        descriptionHash,
+      });
+    }
+  }
+
+  const entries: TokenIndexJsonEntry[] = Array.from(map.values())
+    .filter((row) => row.firstSeenBlock !== Number.MAX_SAFE_INTEGER)
+    .map((e) => ({
+      address: e.address,
+      kind: e.kind,
+      sources: Array.from(e.sources).sort(),
+      assetName: e.assetName,
+      assetSymbol: e.assetSymbol,
+      purposeCategory: e.purposeCategory,
+      deployer: e.deployer,
+      firstSeenBlock: e.firstSeenBlock,
+      deployTxId: e.deployTxId,
+      descriptionHash: e.descriptionHash,
+      imageUrl: parseAssetDisplayMetadata(e.assetName, e.assetSymbol).imageUrl,
+    }));
+
+  return { entries, deployTxSeen, deployIndexed };
+}
+
+/** Inclusive height range; uses JSON-RPC batched slim block fetches (`include_code=false`) to respect Worker subrequest limits. */
 export async function buildTokenIndexForHeightRange(
   client: BoingClient,
   fromHeight: number,
   toHeight: number,
-  options?: { maxConcurrent?: number },
-): Promise<TokenIndexResult> {
+  options?: { maxConcurrent?: number; includeBundles?: boolean },
+): Promise<TokenIndexResult & { bundles?: BatchedBlockBundle[] }> {
   if (!Number.isInteger(fromHeight) || !Number.isInteger(toHeight) || fromHeight < 0 || toHeight < fromHeight) {
     throw new RangeError("Invalid height range");
   }
@@ -127,7 +200,7 @@ export async function buildTokenIndexForHeightRange(
   const headHeight = info.head_height;
   const chainId = info.chain_id ?? null;
 
-  const maxConcurrent = Math.min(12, Math.max(1, options?.maxConcurrent ?? 6));
+  const maxConcurrent = Math.min(8, Math.max(1, options?.maxConcurrent ?? 4));
 
   const factory = await resolveNativeDexFactoryForExplorer(client);
   const dexOverridesRaw = buildNativeDexIntegrationOverridesFromProcessEnv();
@@ -138,15 +211,18 @@ export async function buildTokenIndexForHeightRange(
   const dexOverridesArg = Object.keys(dexOverrides).length ? dexOverrides : undefined;
 
   const [bundles, dexSnap] = await Promise.all([
-    fetchBlocksWithReceiptsForHeightRange(client, fromHeight, toHeight, {
+    fetchBlocksRangeBatched(client, fromHeight, toHeight, {
+      includeReceipts: true,
+      includeCode: false,
       maxConcurrent,
+      maxHttpCalls: 34,
       onMissingBlock: "omit",
     }),
     factory
       ? fetchNativeDexDirectorySnapshot(client, {
           registerLogs: { fromBlock: fromHeight, toBlock: toHeight },
           overrides: dexOverridesArg,
-        })
+        }).catch(() => null)
       : Promise.resolve(null),
   ]);
 
@@ -160,7 +236,7 @@ export async function buildTokenIndexForHeightRange(
       "No live canonical native DEX factory (RPC end_user hint or host env override). register_pair tokens were not merged — only included contract deploys appear here. The DEX token directory (/dex/tokens) stays empty until a factory is published on this chain.",
     );
   } else if (dexSnap?.registerLogs == null) {
-    indexWarnings.push("register_pair log fetch was skipped despite a factory hint — check RPC getLogs limits.");
+    indexWarnings.push("register_pair log fetch was skipped or unavailable — check RPC getLogs limits.");
   } else if (dexSnap.registerLogs.length === 0) {
     indexWarnings.push(
       "No register_pair events in this block window. Increase scan depth or Rescan after the pool was registered on-chain.",
@@ -173,7 +249,7 @@ export async function buildTokenIndexForHeightRange(
 
   for (const bundle of bundles) {
     const block = bundle.block;
-    const txs = block.transactions as Array<{ sender?: unknown; payload?: unknown }>;
+    const txs = (block.transactions ?? []) as Array<{ sender?: unknown; nonce?: unknown; payload?: unknown }>;
     const receipts = block.receipts ?? [];
     const height = bundle.height;
 
@@ -230,10 +306,12 @@ export async function buildTokenIndexForHeightRange(
   }
 
   const entries: TokenIndexJsonEntry[] = [];
+  let offchainFetches = 0;
   for (const e of Array.from(map.values()).filter((row) => row.firstSeenBlock !== Number.MAX_SAFE_INTEGER)) {
     const parsed = parseAssetDisplayMetadata(e.assetName, e.assetSymbol);
     let imageUrl = parsed.imageUrl;
-    if (!imageUrl && e.descriptionHash) {
+    if (!imageUrl && e.descriptionHash && offchainFetches < MAX_OFFCHAIN_META_FETCHES_PER_BUILD) {
+      offchainFetches += 1;
       const off = await resolveOffchainTokenMetadata(e.descriptionHash);
       imageUrl = off?.imageUrl ?? null;
     }
@@ -265,5 +343,6 @@ export async function buildTokenIndexForHeightRange(
     dexRegisterRows: dexRows.length,
     entries,
     indexWarnings,
+    ...(options?.includeBundles ? { bundles } : {}),
   };
 }

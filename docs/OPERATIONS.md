@@ -34,14 +34,14 @@ dashboard, and secrets with `wrangler secret put`. `NEXT_PUBLIC_*` values are in
 | `TOKEN_METADATA_GATEWAY_URLS` | server | Extra comma-separated gateway templates with a `{hash}` placeholder for off-chain token metadata |
 | `TOKEN_METADATA_ALLOW_UNVERIFIED` | server | `1` accepts metadata whose bytes do not BLAKE3-hash to the on-chain `description_hash` (legacy uploads). Off by default: unmatched bodies are ignored |
 
-Test-only (Playwright): `PLAYWRIGHT_BASE_URL`, `OBSERVER_CONTRACTS_LIVE=1`, `OBSERVER_NAMES_LIVE=1` (run the live testnet
+Test-only (Playwright): `PLAYWRIGHT_BASE_URL`, `PLAYWRIGHT_CHROMIUM_EXECUTABLE` (optional path to Chromium / `chrome-headless-shell`), `OBSERVER_CONTRACTS_LIVE=1`, `OBSERVER_NAMES_LIVE=1` (run the live testnet
 specs), `CONTRACT_SHOTS=1`, `NAMES_SHOTS=1` (screenshots), `CI`.
 
 ## Scripts and commands
 
 | Command | Purpose |
 |---------|---------|
-| `npm run dev` | Local Next.js on :3000 |
+| `npm run dev` | Local Next.js on `localhost:3000` (pass `-- -H 0.0.0.0` to expose on LAN) |
 | `npm run lint` | ESLint (`eslint . --ext .ts,.tsx,.js,.jsx,.mjs`) |
 | `npm run typecheck` | `tsc --noEmit` (tests excluded) |
 | `npm test` / `npm run test:watch` | Vitest unit tests (`src/**/*.test.ts(x)`) |
@@ -69,11 +69,11 @@ Workers & Pages -> boing-observer -> Domains & Routes.
 
 - Global headers: `security-headers.mjs` (see [HANDOFF.md](../HANDOFF.md)). Changing them requires updating
   `src/lib/security-headers.test.ts`.
-- `/api/rpc` policy is in `src/lib/rpc-proxy-policy.ts` (allow-list, param/id validation, size caps). To expose a new method
-  to the browser, add it to `ALLOWED_RPC_METHODS` and its test.
+- `/api/rpc` policy is in `src/lib/rpc-proxy-policy.ts` (strict allow-list limited to methods the explorer UI invokes plus `boing_faucetRequest`, up to `32` items per read batch while disallowing `boing_faucetRequest` / `boing_qaCheck` / `boing_simulateContractCall` in batches, param/id validation, size caps). **Proxy changelog:** upstream `429` / `-32016` now propagates as **HTTP `429` + `Retry-After`** (with a `-32016` JSON-RPC error body) rather than HTTP `200`, and client `4xx` / protocol errors propagate directly without failing over (`isFailoverEligibleRpcError`). Direct server API routes share `src/lib/api-rpc-error.ts` (`rpcErrorHttpResponse`), preserving HTTP `429` + `Retry-After` and mapping `-32057` (missing/invalid operator token) to `403`. To expose a new method to the browser, add it to `ALLOWED_RPC_METHODS` and its tests.
+- **Node health probes (`/api/node/probes`) & `GET /ws`:** `GET /api/node/probes?network=testnet|mainnet` only hits fixed `/live.json` → `/live` and `/ready.json` → `/ready` paths on configured RPC origins (`redirect: "error"`, 8 KiB streaming cap; never accepts arbitrary host/path inputs), propagates `429`, surfaces node `503` readiness reasons, and runs under the default `API_RATE_LIMITER` bucket (120/min per-isolate). Upstream `GET /ws` (`newHeads`) is intentionally **not** exposed to browsers because `connect-src 'self'` blocks direct WebSockets and OpenNext Workers lack stateful WS relay routing; the explorer retains 30–60 s polling on `/` via `/api/rpc`.
 - **Rate limiting** (`src/middleware.ts` + `src/lib/rate-limit.ts`), per client IP (`cf-connecting-ip`, then `x-real-ip` / `x-forwarded-for`), fixed one-minute windows:
-  `/api/rpc` 240, heavy routes (`account/history`, `account/nfts`, `asset/*`, `tokens/index`, `contract/interface`, `dex/*`, `blob/*`) 60,
-  `/api/qa/vote` 10, `/api/csp-report` 20, other `/api/*` 120. Over the limit returns `429` with `Retry-After` and
+  `/api/rpc` 240 (weighted by batch item count: `/api/rpc/route.ts` charges the remaining `N - 1` tokens for an `N`-item batch after middleware charges `1`, preventing 32x batch amplification), heavy routes (`account/history`, `account/nfts`, `asset/*`, `tokens/index`, `contract/interface`, `dex/*`, `blob/*`) 60,
+  `/api/qa/vote` 10, `/api/csp-report` 20, other `/api/*` (including `/api/node/probes`) 120. Over the limit returns `429` with `Retry-After` and
   `code: "rate_limited"`; the explorer client shows "Too many requests. Try again in N seconds." and does not auto-retry a
   `Retry-After` > 1 s. **Caveat:** without a binding the counters live in each Worker isolate's memory, so the global limit is looser
   than configured and resets when an isolate is evicted. For a shared limit add the Workers Rate Limiting binding named
@@ -89,8 +89,7 @@ Workers & Pages -> boing-observer -> Domains & Routes.
   Violations are logged by `/api/csp-report` (see `wrangler tail`); after a deploy, watch it for a day. To summarize a capture (grouped by directive and blocked origin, with page paths), run `npx wrangler tail boing-observer --format json > csp.log` while traffic flows, then `npm run csp:summary -- csp.log` (add `--exclude smoke-test` to set aside the synthetic post-deploy report; excluded reports are still counted separately). **There is nothing to delete:** the route stores nothing, so a report such as the "smoke-test" one is just a log line that ages out of `wrangler tail` / Workers Logs retention; filter it with `--exclude` instead. Third-party scripts are not
   allowed: any new analytics/widget needs a deliberate `script-src` change in `src/lib/csp.ts` plus a test. Coverage: `e2e/csp.spec.ts`
   (headers, nonce on every script, no `securitypolicyviolation` on nine routes, inline handlers blocked, https images allowed).
-- Bodies from third-party gateways (token metadata, blob error text) are read with `src/lib/bounded-body.ts`: the size cap is applied
-  while streaming, before the body is buffered.
+- Bodies from third-party gateways (token metadata, blob error text, published contract interfaces) are read with `src/lib/bounded-body.ts` or streaming byte caps in `src/lib/published-interface.ts`: the size cap is applied while streaming, before the body is buffered, and published interface `https:` fetches reject redirects (`redirect: "error"`) and loopback/private/link-local/metadata SSRF hosts (`isDisallowedExternalHost`).
 
 ## Rate limiting setup (Cloudflare)
 
@@ -127,12 +126,8 @@ Setup notes:
 
 ## Slim blocks, gateway caps, and blob download
 
-- **Public gateway / `/api/rpc`:** both cap JSON responses at **6 MiB**. Oversized tip blocks (full PutBlob / deploy bytecode) used to
-  arrive truncated as HTTP 200 and break `JSON.parse` on the home page; the proxy now rejects incomplete or non-JSON bodies, and
-  explorer pages request **slim** blocks.
-- **Slim fetches:** `boing_getBlockByHeight` / `ByHash` with `include_code=false` (third param; receipts still on when needed). Large
-  byte fields become `{ omitted, size, hash }` stubs. Home recent blocks, block height/hash pages, tx detail, and search use slim mode.
-  Block pages may best-effort restore small ContractCall calldata via a second fetch (`restoreBlockCalldata`).
+- **Public gateway / `/api/rpc`:** both cap JSON responses at **6 MiB** and use `src/lib/safe-json.ts` so plain-text/HTML edge errors (e.g. Cloudflare `error code: 1101`) or truncated bodies never leak raw `SyntaxError` messages to the UI.
+- **Slim fetches & Worker subrequest bounds:** `boing_getBlockByHeight` / `ByHash` with `include_code=false` (third param; receipts still on when needed). Home recent blocks use `rpcBatchCall` (`<= 32` per POST); server routes (`account/history`, `tokens/index`, `asset/profile`) use `src/lib/batch-blocks.ts` (`<= 32` blocks per JSON-RPC batch POST, max 32–34 HTTP calls per invocation, binary-split fallback to isolate oversized blocks) so up to `1024`-block scans fit comfortably inside Cloudflare Workers' subrequest cap. Block/NFT pages selectively hydrate full calldata only when required.
 - **PutBlob raw bytes** stay off the JSON-RPC path. `GET /api/blob/download?network=&id=` streams from Fly-direct
   (`BOING_BLOB_DOWNLOAD_RPC` or `HOSTED_TESTNET_RPC_FALLBACKS[0]` = `boing-testnet-1` only; **`boing-testnet-2` is retired**):
   1. **Phase 34 (primary):** wallet proof headers (`X-Boing-Blob-Downloader` / `Expires` / `Nonce` / `Signature`) for

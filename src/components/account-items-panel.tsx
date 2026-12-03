@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { explorerItemHref } from "@/lib/explorer-href";
+import { readJsonSafe } from "@/lib/safe-json";
 import type { NetworkId } from "@/lib/rpc-types";
 import { shortenHash } from "@/lib/rpc-types";
 
@@ -20,9 +21,20 @@ export function AccountItemsPanel({ address64, network }: { address64: string; n
     u.searchParams.set("owner", `0x${address64}`);
     fetch(u.toString(), { headers: { Accept: "application/json" } })
       .then(async (r) => {
-        const j = (await r.json()) as { items?: Row[]; error?: string };
+        const parsed = await readJsonSafe<{ items?: Row[]; configured?: boolean; error?: string }>(r);
         if (!live) return;
-        if (!r.ok) setError(j.error ?? `HTTP ${r.status}`);
+        if (!parsed.ok) {
+          setError(r.status === 503 ? null : parsed.error);
+          setRows([]);
+          return;
+        }
+        const j = parsed.data;
+        if (!r.ok) {
+          // 503 unconfigured indexer stays quiet for normal account pages.
+          setError(r.status === 503 && j.configured === false ? null : j.error ?? `HTTP ${r.status}`);
+        } else {
+          setError(null);
+        }
         setRows(j.items ?? []);
       })
       .catch((e) => {

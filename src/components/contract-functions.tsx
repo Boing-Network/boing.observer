@@ -7,8 +7,10 @@ import { encodeContractCall, returnWords, wordAsUint } from "@/lib/contract-call
 import { formatSelector, type ContractFunction } from "@/lib/contract-interfaces";
 import { explorerAccountHref, explorerBlockHeightHref } from "@/lib/explorer-href";
 import { getRpcBaseUrl, rpcCall } from "@/lib/rpc-client";
+import { getFriendlyRpcErrorMessage } from "@/lib/rpc-status";
 import type { NetworkId } from "@/lib/rpc-types";
 import { shortenHash } from "@/lib/rpc-types";
+import { readJsonSafe } from "@/lib/safe-json";
 
 const SOURCE_LABEL: Record<ContractInterfaceResponse["source"], string> = {
   published: "Interface published on-chain by the contract deployer (hash verified)",
@@ -46,7 +48,7 @@ function ReadCall({ fn, network, address64 }: { fn: ContractFunction; network: N
       if (r.success === false) setErr(r.error || "The call failed (no return data).");
       else setWords(returnWords(r.return_data));
     } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
+      setErr(getFriendlyRpcErrorMessage(e, network, "general"));
     } finally {
       setBusy(false);
     }
@@ -152,21 +154,53 @@ export function ContractFunctions({
   collapseFungibleByDefault?: boolean;
 }) {
   const [data, setData] = useState<ContractInterfaceResponse | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
   useEffect(() => {
     let live = true;
     setData(null);
-    setFailed(false);
+    setErrorMsg(null);
     fetch(`/api/contract/interface?network=${network}&id=0x${address64}`)
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((j: ContractInterfaceResponse) => live && setData(j))
-      .catch(() => live && setFailed(true));
+      .then(async (r) => {
+        const parsed = await readJsonSafe<ContractInterfaceResponse & { error?: string }>(r);
+        if (!r.ok) {
+          throw new Error((parsed.ok && parsed.data?.error) || `Could not load contract interface (HTTP ${r.status}).`);
+        }
+        if (!parsed.ok) throw new Error(parsed.error);
+        return parsed.data;
+      })
+      .then((j) => {
+        if (live) setData(j);
+      })
+      .catch((e) => {
+        if (live) {
+          setErrorMsg(e instanceof Error ? e.message : "Could not load contract interface.");
+        }
+      });
     return () => {
       live = false;
     };
-  }, [network, address64]);
+  }, [network, address64, reloadNonce]);
 
-  if (failed) return null;
+  if (errorMsg) {
+    return (
+      <section className="space-y-3" aria-labelledby="contract-functions-heading" data-testid="contract-functions-error">
+        <h2 id="contract-functions-heading" className="font-display text-lg font-semibold text-[var(--text-primary)]">
+          Contract functions
+        </h2>
+        <div className="glass-card flex flex-wrap items-center justify-between gap-3 border-amber-500/30 bg-amber-950/20 p-4 text-sm text-amber-200" role="alert">
+          <span>{errorMsg}</span>
+          <button
+            type="button"
+            onClick={() => setReloadNonce((n) => n + 1)}
+            className="font-medium text-network-cyan hover:underline"
+          >
+            Retry
+          </button>
+        </div>
+      </section>
+    );
+  }
   if (!data) {
     return <div className="h-24 animate-pulse rounded bg-white/5" aria-busy="true" data-testid="contract-functions-loading" />;
   }

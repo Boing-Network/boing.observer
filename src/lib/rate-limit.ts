@@ -90,7 +90,8 @@ export class InMemoryRateLimiter {
 
   constructor(private readonly maxEntries = 5000) {}
 
-  check(key: string, rule: RateLimitRule, now = Date.now()): RateLimitResult {
+  check(key: string, rule: RateLimitRule, now = Date.now(), cost = 1): RateLimitResult {
+    const step = Number.isFinite(cost) && cost >= 1 ? Math.floor(cost) : 1;
     const k = `${rule.name}:${key}`;
     let e = this.entries.get(k);
     if (!e || e.resetAt <= now) {
@@ -98,7 +99,7 @@ export class InMemoryRateLimiter {
       e = { count: 0, resetAt: now + rule.windowSec * 1000 };
       this.entries.set(k, e);
     }
-    e.count += 1;
+    e.count += step;
     const retryAfterSec = Math.max(1, Math.ceil((e.resetAt - now) / 1000));
     const allowed = e.count <= rule.limit;
     return {
@@ -178,20 +179,30 @@ export async function applyRateLimit(
   pathname: string,
   headers: { get(name: string): string | null },
   cfg: RateLimitConfig,
-  opts: { limiter?: InMemoryRateLimiter; binding?: BindingLimiter | null; now?: number } = {}
+  opts: { limiter?: InMemoryRateLimiter; binding?: BindingLimiter | null; now?: number; cost?: number } = {}
 ): Promise<(RateLimitResult & { rule: RateLimitRule }) | null> {
   if (!cfg.enabled) return null;
   const rule = ruleForPath(pathname, cfg.scale);
   if (!rule) return null;
+  const step = opts.cost !== undefined && Number.isFinite(opts.cost) && opts.cost >= 1 ? Math.floor(opts.cost) : 1;
   const key = clientKey(headers);
-  const result = (opts.limiter ?? shared).check(key, rule, opts.now);
+  const result = (opts.limiter ?? shared).check(key, rule, opts.now, step);
   if (result.allowed) {
     const binding = opts.binding === undefined ? getBindingLimiter(rule.name) : opts.binding;
     if (binding) {
       try {
-        const r = await binding.limit({ key: `${rule.name}:${key}` });
-        if (!r.success) {
-          return { ...result, allowed: false, remaining: 0, retryAfterSec: rule.windowSec, rule };
+        if (step === 1) {
+          const r = await binding.limit({ key: `${rule.name}:${key}` });
+          if (!r.success) {
+            return { ...result, allowed: false, remaining: 0, retryAfterSec: rule.windowSec, rule };
+          }
+        } else {
+          const checks = await Promise.all(
+            Array.from({ length: step }, () => binding.limit({ key: `${rule.name}:${key}` })),
+          );
+          if (checks.some((r) => !r.success)) {
+            return { ...result, allowed: false, remaining: 0, retryAfterSec: rule.windowSec, rule };
+          }
         }
       } catch {
         // Binding failure must never take the API down; the in-memory layer already allowed it.

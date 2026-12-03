@@ -2,12 +2,16 @@ import { describe, expect, it } from 'vitest';
 import {
   REF_MT_TOPIC_TRANSFER_HEX,
   REFERENCE_MULTI_TOKEN_RUNTIME_HEX,
+  REFERENCE_SOULBOUND_ITEMS_RUNTIME_HEX,
   decodeMultiTokenCalldata,
   decodeMultiTokenTransferLog,
   describeMultiTokenCall,
+  encodeMultiTokenBurnCalldata,
   encodeMultiTokenMintBatchCalldata,
+  encodeMultiTokenSoulboundCalldata,
   encodeMultiTokenTransferCalldata,
   isReferenceMultiTokenBytecode,
+  isReferenceSoulboundItemsBytecode,
   multiTokenAmountFromStorageWord,
   multiTokenBalanceStorageKey,
   multiTokenMetadataStorageKey,
@@ -74,16 +78,27 @@ describe('reference multi-token (mirror of boing-sdk 0.5.41)', () => {
       topics: ['0x' + REF_MT_TOPIC_TRANSFER_HEX, '0x' + '00'.repeat(32), '0x' + BOB],
       data: '0x' + data,
     });
-    expect(log).toEqual({ from: '00'.repeat(32), to: BOB, itemId: BigInt(1), amount: BigInt(40), isMint: true });
+    expect(log).toEqual({ from: '00'.repeat(32), to: BOB, itemId: BigInt(1), amount: BigInt(40), isMint: true, isBurn: false });
+    const burnLog = decodeMultiTokenTransferLog({
+      topics: ['0x' + REF_MT_TOPIC_TRANSFER_HEX, '0x' + ALICE, '0x' + '00'.repeat(32)],
+      data: '0x' + data,
+    });
+    expect(burnLog).toEqual({ from: ALICE, to: '00'.repeat(32), itemId: BigInt(1), amount: BigInt(40), isMint: false, isBurn: true });
     expect(decodeMultiTokenTransferLog({ topics: ['0x' + '11'.repeat(32), '0x' + ALICE, '0x' + BOB], data })).toBeNull();
     expect(multiTokenAmountFromStorageWord({ value: '0x' + '00'.repeat(31) + '3c' })).toBe(BigInt(60));
     expect(multiTokenAmountFromStorageWord(null)).toBe(BigInt(0));
   });
 
-  it('identifies the pinned runtime and parses inputs', () => {
+  it('identifies pinned runtimes, soulbound burn/soulbound calldata, and parses inputs', () => {
     expect(REFERENCE_MULTI_TOKEN_RUNTIME_HEX.length).toBe(2065 * 2);
     expect(isReferenceMultiTokenBytecode('0x' + REFERENCE_MULTI_TOKEN_RUNTIME_HEX)).toBe(true);
+    expect(isReferenceSoulboundItemsBytecode('0x' + REFERENCE_SOULBOUND_ITEMS_RUNTIME_HEX)).toBe(true);
+    expect(isReferenceSoulboundItemsBytecode('0x' + REFERENCE_MULTI_TOKEN_RUNTIME_HEX)).toBe(false);
     expect(isReferenceMultiTokenBytecode('0x6000')).toBe(false);
+    const burn = encodeMultiTokenBurnCalldata(ALICE, 9, 4);
+    expect(decodeMultiTokenCalldata(burn)).toEqual({ kind: 'burn', from: ALICE, itemId: BigInt(9), amount: BigInt(4) });
+    expect(describeMultiTokenCall(decodeMultiTokenCalldata(burn)!).action).toBe('Burn items');
+    expect(decodeMultiTokenCalldata(encodeMultiTokenSoulboundCalldata())).toEqual({ kind: 'soulbound' });
     expect(parseMultiTokenItemId('42')).toBe(BigInt(42));
     expect(() => parseMultiTokenItemId('-1')).toThrow();
     expect(parseMultiTokenAmount('1,000')).toBe(BigInt(1000));

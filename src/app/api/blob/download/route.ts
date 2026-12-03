@@ -148,7 +148,21 @@ export async function GET(req: NextRequest) {
   }
 
   if (!upstream.ok) {
-    let detail = `Upstream HTTP ${upstream.status}`;
+    const isRateLimited = upstream.status === 429;
+    const retryAfter = upstream.headers.get("retry-after")?.trim() || (isRateLimited ? "1" : null);
+    const outHeaders: Record<string, string> = {};
+    if (isRateLimited && retryAfter) outHeaders["Retry-After"] = retryAfter;
+    const mappedStatus =
+      upstream.status === 401 || upstream.status === 403
+        ? 401
+        : upstream.status === 404
+          ? 404
+          : isRateLimited
+            ? 429
+            : 502;
+    let detail = isRateLimited
+      ? "Requests are temporarily rate-limited by the upstream node. Wait a moment and try again."
+      : `Upstream HTTP ${upstream.status}`;
     try {
       const text = await readTextCapped(upstream, 16_384);
       if (text) {
@@ -157,7 +171,7 @@ export async function GET(req: NextRequest) {
           detail = j.error || detail;
           return NextResponse.json(
             { error: detail, hint: j.hint, upstreamStatus: upstream.status },
-            { status: upstream.status === 401 || upstream.status === 403 ? 401 : upstream.status === 404 ? 404 : 502 }
+            { status: mappedStatus, headers: outHeaders }
           );
         } catch {
           detail = text.slice(0, 240);
@@ -166,7 +180,10 @@ export async function GET(req: NextRequest) {
     } catch {
       /* ignore */
     }
-    return NextResponse.json({ error: detail, upstreamStatus: upstream.status }, { status: 502 });
+    return NextResponse.json(
+      { error: detail, upstreamStatus: upstream.status },
+      { status: mappedStatus, headers: outHeaders }
+    );
   }
 
   const contentLength = Number(upstream.headers.get("content-length") || 0);

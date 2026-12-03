@@ -11,9 +11,16 @@
 import {
   REFERENCE_MULTI_TOKEN_DEPLOY_HEX,
   REFERENCE_MULTI_TOKEN_RUNTIME_HEX,
+  REFERENCE_SOULBOUND_ITEMS_DEPLOY_HEX,
+  REFERENCE_SOULBOUND_ITEMS_RUNTIME_HEX,
 } from './reference-multi-token-bytecode';
 
-export { REFERENCE_MULTI_TOKEN_DEPLOY_HEX, REFERENCE_MULTI_TOKEN_RUNTIME_HEX };
+export {
+  REFERENCE_MULTI_TOKEN_DEPLOY_HEX,
+  REFERENCE_MULTI_TOKEN_RUNTIME_HEX,
+  REFERENCE_SOULBOUND_ITEMS_DEPLOY_HEX,
+  REFERENCE_SOULBOUND_ITEMS_RUNTIME_HEX,
+};
 
 // Selectors, batch cap and artifact id come straight from the SDK (single source of truth).
 export {
@@ -27,8 +34,11 @@ export {
   SELECTOR_MT_ITEM_METADATA,
   SELECTOR_MT_ADMIN,
   SELECTOR_MT_TRANSFER_ADMIN,
+  SELECTOR_MT_BURN,
+  SELECTOR_MT_SOULBOUND,
   MAX_REFERENCE_MULTI_TOKEN_BATCH,
   REFERENCE_MULTI_TOKEN_ARTIFACT_ID,
+  REFERENCE_SOULBOUND_ITEMS_ARTIFACT_ID,
 } from '@boing-network/boing-sdk';
 import {
   SELECTOR_MT_BALANCE_OF,
@@ -41,6 +51,8 @@ import {
   SELECTOR_MT_ITEM_METADATA,
   SELECTOR_MT_ADMIN,
   SELECTOR_MT_TRANSFER_ADMIN,
+  SELECTOR_MT_BURN,
+  SELECTOR_MT_SOULBOUND,
   MAX_REFERENCE_MULTI_TOKEN_BATCH,
 } from '@boing-network/boing-sdk';
 
@@ -214,6 +226,20 @@ export function encodeMultiTokenTransferAdminCalldata(newAdminHex32: string): Ui
   return concat([selW(SELECTOR_MT_TRANSFER_ADMIN), acctW(newAdminHex32)]);
 }
 
+/** 128-byte `burn(from, itemId, amount)` — soulbound items only; caller must be `from` or admin. */
+export function encodeMultiTokenBurnCalldata(
+  fromHex32: string,
+  itemId: bigint | number | string,
+  amount: bigint | number | string
+): Uint8Array {
+  return concat([selW(SELECTOR_MT_BURN), acctW(fromHex32), beWord(toU64(itemId)), nonZeroAmount(amount)]);
+}
+
+/** 32-byte `soulbound()` — soulbound items only (returns word 1). */
+export function encodeMultiTokenSoulboundCalldata(): Uint8Array {
+  return selW(SELECTOR_MT_SOULBOUND);
+}
+
 export type DecodedMultiTokenCall =
   | { kind: 'balance_of'; account: string; itemId: bigint }
   | { kind: 'transfer' | 'mint'; to: string; itemId: bigint; amount: bigint }
@@ -221,7 +247,9 @@ export type DecodedMultiTokenCall =
   | { kind: 'mint_batch' | 'transfer_batch'; to: string; entries: { itemId: bigint; amount: bigint }[] }
   | { kind: 'total_supply' | 'item_metadata'; itemId: bigint }
   | { kind: 'admin' }
-  | { kind: 'transfer_admin'; newAdmin: string };
+  | { kind: 'transfer_admin'; newAdmin: string }
+  | { kind: 'burn'; from: string; itemId: bigint; amount: bigint }
+  | { kind: 'soulbound' };
 
 function toBytes(calldata: string | Uint8Array | readonly number[]): Uint8Array | null {
   if (calldata instanceof Uint8Array) return calldata;
@@ -306,6 +334,15 @@ export function decodeMultiTokenCalldata(
       return len === 32 ? { kind: 'admin' } : null;
     case SELECTOR_MT_TRANSFER_ADMIN:
       return len === 64 ? { kind: 'transfer_admin', newAdmin: wordAt(b, 32) } : null;
+    case SELECTOR_MT_BURN: {
+      if (len !== 128) return null;
+      const itemId = u64At(b, 64);
+      const amount = u128At(b, 96);
+      if (itemId == null || amount == null || amount === BigInt(0)) return null;
+      return { kind: 'burn', from: wordAt(b, 32), itemId, amount };
+    }
+    case SELECTOR_MT_SOULBOUND:
+      return len === 32 ? { kind: 'soulbound' } : null;
     default:
       return null;
   }
@@ -327,7 +364,7 @@ export function multiTokenCallMoves(
   }
 }
 
-export type MultiTokenTransferLog = { from: string; to: string; itemId: bigint; amount: bigint; isMint: boolean };
+export type MultiTokenTransferLog = { from: string; to: string; itemId: bigint; amount: bigint; isMint: boolean; isBurn: boolean };
 
 /** Decode a `{ topics, data }` receipt log emitted by the template; null for any other log. */
 export function decodeMultiTokenTransferLog(log: {
@@ -352,7 +389,7 @@ export function decodeMultiTokenTransferLog(log: {
   const itemId = u64At(data, 0);
   const amount = u128At(data, 32);
   if (itemId == null || amount == null) return null;
-  return { from, to, itemId, amount, isMint: /^0+$/.test(from) };
+  return { from, to, itemId, amount, isMint: /^0+$/.test(from), isBurn: /^0+$/.test(to) };
 }
 
 /** Parse a `boing_getContractStorage` result (`{ value }` or bare hex) as an unsigned amount. */
@@ -391,6 +428,13 @@ export function isReferenceMultiTokenBytecode(codeHex: string | null | undefined
   if (!codeHex) return false;
   const c = strip(codeHex);
   return c === REFERENCE_MULTI_TOKEN_RUNTIME_HEX || c === REFERENCE_MULTI_TOKEN_DEPLOY_HEX;
+}
+
+/** True when `codeHex` is the pinned soulbound items runtime (or deploy payload). */
+export function isReferenceSoulboundItemsBytecode(codeHex: string | null | undefined): boolean {
+  if (!codeHex) return false;
+  const c = strip(codeHex);
+  return c === REFERENCE_SOULBOUND_ITEMS_RUNTIME_HEX || c === REFERENCE_SOULBOUND_ITEMS_DEPLOY_HEX;
 }
 
 /** Parse a user-entered item id (decimal or 0x hex) as a u64. */
@@ -499,5 +543,22 @@ export function describeMultiTokenCall(
       };
     case 'admin':
       return { action: 'Read admin', summary: 'Read collection admin', rows: [{ label: 'Action', value: 'Read admin' }] };
+    case 'burn':
+      return {
+        action: 'Burn items',
+        summary: `Burn ${d.amount} × ${item(d.itemId)} from ${acct(d.from)}`,
+        rows: [
+          { label: 'Action', value: 'Burn soulbound items (holder or collection admin)' },
+          { label: 'Item', value: item(d.itemId) },
+          { label: 'Quantity', value: d.amount.toString() },
+          { label: 'From', value: acct(d.from) },
+        ],
+      };
+    case 'soulbound':
+      return {
+        action: 'Check soulbound',
+        summary: 'Check whether items are soulbound',
+        rows: [{ label: 'Action', value: 'Read soulbound flag (no state change)' }],
+      };
   }
 }

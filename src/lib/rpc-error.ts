@@ -46,8 +46,8 @@ function asRecord(v: unknown): Record<string, unknown> | null {
   return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
 }
 
-/** Pull `{code, message, data}` out of a BoingRpcCallError, a wallet/provider error, or a raw JSON-RPC `error`. */
-export function toRpcErrorLike(err: unknown): { code: number | null; message: string; data: unknown } | null {
+/** Pull `{code, message, data, method}` out of a BoingRpcCallError, a wallet/provider error, or a raw JSON-RPC `error`. */
+export function toRpcErrorLike(err: unknown): { code: number | null; message: string; data: unknown; method: string | null } | null {
   const o = asRecord(err);
   if (!o) return null;
   // Boing Express nests the node's error under `data.rpc` (see mapWalletErrorToUi).
@@ -56,7 +56,8 @@ export function toRpcErrorLike(err: unknown): { code: number | null; message: st
   const code = typeof src.code === "number" ? src.code : typeof o.code === "number" ? (o.code as number) : null;
   const message = typeof src.message === "string" ? src.message : typeof o.message === "string" ? (o.message as string) : "";
   const data = nested ? nested.data : o.data;
-  return { code, message, data };
+  const method = typeof src.method === "string" ? src.method : typeof o.method === "string" ? (o.method as string) : null;
+  return { code, message, data, method };
 }
 
 /** `data.reason` of a rejection, if present. */
@@ -122,7 +123,10 @@ export function describeRpcRejection(err: unknown): string | null {
 
   switch (like.code) {
     case -32016:
-      return "The faucet is rate-limited for this account. Wait about a minute and try again.";
+      if (like.method === "boing_faucetRequest") {
+        return "The faucet is rate-limited for this account. Wait about a minute and try again.";
+      }
+      return "Requests are temporarily rate-limited by the RPC gateway. Wait a moment and try again.";
     case -32050: {
       const rule = typeof data?.rule_id === "string" ? ` (rule ${data.rule_id})` : "";
       const msg = typeof data?.message === "string" && data.message ? ` ${data.message}` : "";
@@ -148,5 +152,5 @@ export function describeRpcRejection(err: unknown): string | null {
 }
 
 export function isRateLimitedError(err: unknown): boolean {
-  return err instanceof BoingRpcCallError && err.httpStatus === 429;
+  return err instanceof BoingRpcCallError && (err.httpStatus === 429 || err.code === -32016);
 }

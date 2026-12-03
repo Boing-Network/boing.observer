@@ -18,15 +18,15 @@ How the explorer builds the "Contract functions" section (`/api/contract/interfa
 2. **Selectors.** `src/lib/bytecode-selectors.ts` disassembles the bytecode and collects
    `<selector slot> MLOAD PUSH sel EQ [ISZERO] PUSH dest JUMPI` comparisons (slot = memory 0 or the slot that stored
    `calldata[0] & 0xff`). Other small-constant checks (hop counts, return words) are ignored.
-3. **Interface.** In order: canonical testnet address table, exact bytecode match with a boing-sdk template
-   (token v1/v2, NFT, pool v1..v9, custody router, registries), then best selector-set match. Named functions come from
+3. **Interface.** In order: canonical testnet address table (sourced from `@boing-network/boing-sdk`), exact bytecode match with a `@boing-network/boing-sdk` template
+   (token v1–v4, secured token, wrapped BOING `wBOING`, NFT v1–v4, multi-token, soulbound items, pool v1–v12, custody router, LP vault v2/v3, DEX factory v1/v2 & create-and-seed, linked-nft-registry v1/v2, builder attestation registry), then best selector-set match. Named functions come from
    `src/lib/contract-interfaces.ts` (transcribed from `crates/boing-execution` and the protocol docs). Decoded
    selectors that no interface names are listed as unknown.
 4. **Read calls.** Read functions can be queried with `boing_simulateContractCall` (dry run, no transaction).
 
 ## Readable transaction summaries (`/api/tx/context`)
 
-`src/lib/tx-decode.ts` turns a contract call plus its receipt into a sentence ("Swapped 2,398 BOING for 2,464 USDC").
+`src/lib/tx-decode.ts` turns a contract call plus its receipt into a sentence ("Swapped 2,398 BOING for 2,464 USDC", "Burned 1 × item #4", "Unwrapped 5 wBOING to native BOING").
 `/api/tx/context` supplies what the decoder cannot know:
 
 - **Token names, symbols and decimals.** For every token the transaction touches (called contract, pool and vault pairs,
@@ -35,10 +35,10 @@ How the explorer builds the "Contract functions" section (`/api/contract/interfa
   address. The DEX directory (`boing_listDexTokens`) is the fallback and fills any gap. Nodes (and the public gateway)
   without the method answer "method not found" / 403; the route notes that for 10 minutes and uses the DEX directory only.
   Code: `src/lib/tx-context-rpc.ts`.
-- **Decimals are on-chain facts.** Reference tokens (v1/v2/secured) store no decimals, so amounts are whole units
-  (decimals 0). The wrapped BOING token reports 18. Nothing is guessed.
-- **LP vault v2** (`lp-vault-v2`, selectors 0xC0..0xC3): the route reads the vault's pool and token pair from its storage
-  (0xe2 pool, 0xe3 token A, 0xe4 token B). Deposit is described from the vault's DEPOSIT log (amounts the pool took, shares
+- **Decimals are on-chain facts.** Reference tokens (v1–v4/secured) store no decimals, so amounts are whole units
+  (decimals 0). The wrapped BOING token (`wBOING`) reports 18. Nothing is guessed.
+- **LP vault v2 / v3** (`lp-vault-v2` selectors `0xC0..0xC3`, `lp-vault-v3` init-paired selectors `0xC1..0xC3`): the route reads the vault's pool and token pair from its storage
+  (`0xe2` pool, `0xe3` token A, `0xe4` token B). Deposit is described from the vault's DEPOSIT log (amounts the pool took, shares
   minted); withdraw from the pool's remove-liquidity log, because the vault's WITHDRAW log only repeats the caller's
   minimums. Fixtures are real testnet blocks 105 (deposit) and 106 (withdraw): `src/lib/__fixtures__/testnet-vault-blocks-105-106.json`.
 

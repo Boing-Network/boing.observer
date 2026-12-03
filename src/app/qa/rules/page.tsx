@@ -136,17 +136,20 @@ export default function QaGateRulesPage() {
 
       <section className="glass-card border-amber-500/30 bg-amber-950/15 p-4 sm:p-5" aria-labelledby="live-heading">
         <h2 id="live-heading" className="font-display text-lg font-semibold text-amber-100">
-          Live public testnet vs intended policy
+          Live public testnet vs baseline catalog
         </h2>
         <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">
-          On {QA_GATE_RULES_AS_OF}, <code className="rounded bg-white/10 px-1 text-xs">boing_getQaRegistry</code> at
-          the public testnet RPC returned empty <code className="rounded bg-white/10 px-1 text-xs">blocklist</code>,{" "}
+          When first launched on {QA_GATE_RULES_AS_OF}, <code className="rounded bg-white/10 px-1 text-xs">boing_getQaRegistry</code>{" "}
+          started empty with max bytecode <strong className="text-[var(--text-primary)]">32,768</strong> bytes. Governance
+          updates the active <code className="rounded bg-white/10 px-1 text-xs">blocklist</code>,{" "}
           <code className="rounded bg-white/10 px-1 text-xs">scam_patterns</code>,{" "}
           <code className="rounded bg-white/10 px-1 text-xs">always_review_categories</code>, and{" "}
-          <code className="rounded bg-white/10 px-1 text-xs">content_blocklist</code>, with max bytecode{" "}
-          <strong className="text-[var(--text-primary)]">32,768</strong> bytes. The intended public-testnet policy
-          merges {CONTENT_BLOCKLIST_TERMS.length} English terms into the content blocklist. Those terms do not reject
-          until the live registry contains them. Always trust the RPC you submit to.
+          <code className="rounded bg-white/10 px-1 text-xs">content_blocklist</code> (including the {CONTENT_BLOCKLIST_TERMS.length} English terms below)
+          via <code className="rounded bg-white/10 px-1 text-xs">qa_registry</code> proposals or operator policy updates. Check the{" "}
+          <Link href="/qa" className="text-network-cyan hover:underline">
+            live Quality Gate
+          </Link>{" "}
+          or call <code className="rounded bg-white/10 px-1 text-xs">boing_getQaRegistry</code> to inspect the exact rules enforced right now.
         </p>
       </section>
 

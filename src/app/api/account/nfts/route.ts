@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { validateHex32 } from "@boing-network/boing-sdk";
 import { normalizeHex64 } from "@/lib/rpc-types";
 import type { NetworkId } from "@/lib/rpc-types";
+import { readJsonSafe } from "@/lib/safe-json";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -100,7 +101,14 @@ export async function GET(req: NextRequest) {
       cache: "no-store",
       signal: AbortSignal.timeout(15_000),
     });
-    const body = (await upstream.json()) as Record<string, unknown>;
+    const parsed = await readJsonSafe<Record<string, unknown>>(upstream);
+    if (!parsed.ok) {
+      return corsJson(
+        { error: parsed.error, owner, network, items: [] },
+        upstream.status >= 500 && upstream.status < 600 ? upstream.status : 502,
+      );
+    }
+    const body = parsed.data;
     if (!upstream.ok) {
       return corsJson(
         { error: typeof body.error === "string" ? body.error : "Indexer error", upstream: body },

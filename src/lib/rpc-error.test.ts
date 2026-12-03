@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { BoingRpcCallError, describeRpcRejection, rpcErrorReason, toRpcErrorLike } from "./rpc-error";
+import { BoingRpcCallError, describeRpcRejection, isRateLimitedError, rpcErrorReason, toRpcErrorLike } from "./rpc-error";
 import { getFriendlyRpcErrorMessage } from "./rpc-status";
 import { mapWalletErrorToUi } from "./boing-wallet";
 import { rpcCall } from "./rpc-client";
@@ -34,8 +34,18 @@ describe("describeRpcRejection", () => {
     expect(describeRpcRejection(rejection({ reason: "already_in_mempool" }))).toMatch(/already pending/);
     expect(describeRpcRejection(rejection({ reason: "native_value_not_active" }))).toMatch(/not active/);
     expect(describeRpcRejection(new BoingRpcCallError("x", { code: -32016 }))).toMatch(/rate-limited/);
+    expect(describeRpcRejection(new BoingRpcCallError("x", { code: -32016, method: "boing_faucetRequest" }))).toMatch(
+      /faucet is rate-limited/i,
+    );
     expect(describeRpcRejection(new BoingRpcCallError("x", { code: -32050, data: { rule_id: "R1", message: "bad" } }))).toMatch(/R1/);
     expect(describeRpcRejection(new BoingRpcCallError("x", { code: -32053 }))).toMatch(/not eligible/);
+  });
+
+  it("identifies 429 and -32016 errors via isRateLimitedError", () => {
+    expect(isRateLimitedError(new BoingRpcCallError("rate", { httpStatus: 429 }))).toBe(true);
+    expect(isRateLimitedError(new BoingRpcCallError("rate", { code: -32016 }))).toBe(true);
+    expect(isRateLimitedError(new BoingRpcCallError("bad", { code: -32601 }))).toBe(false);
+    expect(isRateLimitedError(new Error("network"))).toBe(false);
   });
 
   it("returns null for unrecognised or non-error input", () => {

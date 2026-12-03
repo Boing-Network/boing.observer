@@ -3,10 +3,13 @@
 import { useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useNetwork } from "@/context/network-context";
+import { explorerPathHref } from "@/lib/explorer-href";
 import { SiteLogo } from "@/components/site-logo";
 import { NAV_GROUPS, navItemIsActive } from "@/lib/nav";
 
 export function SidebarNav() {
+  const { network } = useNetwork();
   const pathname = usePathname() || "/";
   const asideRef = useRef<HTMLElement>(null);
 
@@ -56,7 +59,7 @@ export function SidebarNav() {
                               {item.label}
                             </a>
                           ) : (
-                            <Link href={item.href} className={className} aria-current={active ? "page" : undefined}>
+                            <Link href={explorerPathHref(item.href, network)} className={className} aria-current={active ? "page" : undefined}>
                               {item.label}
                             </Link>
                           )}

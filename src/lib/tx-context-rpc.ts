@@ -28,12 +28,13 @@ const TRANSIENT_BACKOFF_MS = 30_000;
 /** Lookups per request; the context route is hit for every transaction row. */
 export const MAX_TOKEN_LOOKUPS = 12;
 
-/** Server RPC caller: configured primary, then the hosted fallbacks (testnet), each with a hard timeout. */
+/** Server RPC caller: configured primary, then the hosted fallbacks (testnet) on transport/edge failures only. */
 export function createRpcCaller(network: NetworkId): RpcCaller {
   const bases = network === "testnet" ? getTestnetRpcCandidates() : [getRpcBaseUrl(network)];
   return async (method, params) => {
     let last: unknown;
-    for (const base of bases) {
+    for (let i = 0; i < bases.length; i += 1) {
+      const base = bases[i]!;
       try {
         let timer: ReturnType<typeof setTimeout> | undefined;
         const timeout = new Promise<never>((_, reject) => {
@@ -46,6 +47,9 @@ export function createRpcCaller(network: NetworkId): RpcCaller {
         }
       } catch (e) {
         last = e;
+        const errObj = e as { code?: number | null; httpStatus?: number | null } | null;
+        if (errObj?.httpStatus === 429 || errObj?.code === -32_016) throw e;
+        if (typeof errObj?.code === "number" && errObj.code !== -32_000) throw e;
       }
     }
     throw last instanceof Error ? last : new Error(`${method} failed`);

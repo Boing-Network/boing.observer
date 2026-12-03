@@ -43,6 +43,22 @@ export function cachedRpc<T>(key: string, ttlMs: number, loader: () => Promise<T
   return promise;
 }
 
+export function getCachedRpcPromise<T>(key: string): Promise<T> | undefined {
+  const now = Date.now();
+  const cached = rpcCache.get(key) as CacheEntry<T> | undefined;
+  if (cached && cached.expiresAt > now) {
+    return cached.promise;
+  }
+  if (cached) rpcCache.delete(key);
+  return undefined;
+}
+
+export function setCachedRpcValue<T>(key: string, value: T, ttlMs: number): void {
+  const now = Date.now();
+  evictIfNeeded(now);
+  rpcCache.set(key, { expiresAt: now + ttlMs, promise: Promise.resolve(value) });
+}
+
 /** Test helper / manual refresh. */
 export function clearRpcCache(): void {
   rpcCache.clear();

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { HOSTED_TESTNET_RPC_FALLBACKS, getRpcBaseUrl, isMainnetConfigured } from "@/lib/rpc-client";
+import { readJsonSafe } from "@/lib/safe-json";
 import {
   isAccountHex,
   normalizeSignedTxHex,
@@ -117,17 +118,48 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: message }, { status: 502 });
   }
 
-  let data: {
-    result?: { outcome?: string; mempool?: boolean; duplicate?: boolean; error?: string };
-    error?: { code?: number; message?: string; data?: unknown };
-  };
-  try {
-    data = (await upstreamRes.json()) as typeof data;
-  } catch {
-    return NextResponse.json({ error: `Vote RPC HTTP ${upstreamRes.status}` }, { status: 502 });
+  if (upstreamRes.status === 429) {
+    const retryAfter = upstreamRes.headers.get("retry-after")?.trim() || "1";
+    const parsed429 = await readJsonSafe<{ error?: { message?: string } }>(upstreamRes).catch(() => null);
+    const msg =
+      (parsed429 && parsed429.ok && typeof parsed429.data?.error?.message === "string" && parsed429.data.error.message) ||
+      "Requests are temporarily rate-limited by the upstream node. Wait a moment and try again.";
+    return NextResponse.json(
+      { error: msg, code: -32_016 },
+      { status: 429, headers: { "Retry-After": retryAfter } }
+    );
   }
 
+  const parsed = await readJsonSafe<{
+    result?: { outcome?: string; mempool?: boolean; duplicate?: boolean; error?: string };
+    error?: { code?: number; message?: string; data?: unknown };
+  }>(upstreamRes);
+  if (!parsed.ok) {
+    return NextResponse.json({ error: parsed.error || `Vote RPC HTTP ${upstreamRes.status}` }, { status: 502 });
+  }
+  const data = parsed.data;
+
   if (data.error) {
+    if (data.error.code === -32_016) {
+      return NextResponse.json(
+        {
+          error: data.error.message || "Requests are temporarily rate-limited by the upstream node. Wait a moment and try again.",
+          code: data.error.code,
+          data: data.error.data,
+        },
+        { status: 429, headers: { "Retry-After": "1" } }
+      );
+    }
+    if (data.error.code === -32_057) {
+      return NextResponse.json(
+        {
+          error: "This operator action needs a valid operator token.",
+          code: data.error.code,
+          data: data.error.data,
+        },
+        { status: 403 }
+      );
+    }
     return NextResponse.json(
       {
         error: data.error.message || "QA pool vote failed",

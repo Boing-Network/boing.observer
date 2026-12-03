@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useNetwork } from "@/context/network-context";
 import { explorerAssetHref } from "@/lib/explorer-href";
+import { readJsonSafe } from "@/lib/safe-json";
 import { shortenHash } from "@/lib/rpc-types";
 
 type Hop = {
@@ -62,7 +63,12 @@ export function QuotePanel() {
           logs: logsMode,
         }),
       });
-      const json = (await res.json()) as { error?: string } & Partial<QuoteResponse>;
+      const parsed = await readJsonSafe<{ error?: string } & Partial<QuoteResponse>>(res);
+      if (!parsed.ok) {
+        setError(parsed.error);
+        return;
+      }
+      const json = parsed.data;
       if (!res.ok) {
         setError(json.error || `HTTP ${res.status}`);
         return;

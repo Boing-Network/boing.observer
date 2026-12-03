@@ -35,17 +35,17 @@ flowchart LR
 
 | Surface | URL | What it is |
 |---------|-----|------------|
-| 🏠 Home | `/` | Chain height, latest blocks, search |
+| 🏠 Home | `/` | Chain height, live `chain_native` supply & treasury totals, latest blocks, search |
 | 🧱 Block | `/block/:height` or `/block/hash/:hash` | Header + transactions |
 | 👤 Account | `/account/:address` | Balance, nonce, stake (32-byte hex) |
-| 📄 Transaction | `/tx/:txId` | Receipt when the node has one |
-| Quality Gate | [`/qa`](https://boing.observer/qa) | Live Boing Quality Gate: registry, pool, and public Allow/Reject voting |
+| 📄 Transaction | `/tx/:txId` | Receipt when the node has one (decodes fungible v1–v4, wBOING, NFT v4, multi-token/soulbound, pools v1–v12, LP vaults v2/v3) |
+| Quality Gate | [`/qa`](https://boing.observer/qa) | Live Boing Quality Gate: registry, live pool config (reward/stake/quorum), and public Allow/Reject voting |
 | Gate rules | [`/qa/rules`](https://boing.observer/qa/rules) | Plain-language outcomes plus every Allow / Reject / Unsure rule + PDF |
 | QA pre-flight | `/tools/qa-check` | Pre-flight `boing_qaCheck` |
 | 💱 DEX | `/dex/pools`, `/dex/quote` | Read-only directory + CP quotes via `@boing-network/boing-sdk` |
-| 🖼️ Asset | `/asset/:address`, `/asset/:address/item/:tokenId`, `/tokens` | Metadata scan, reference NFT collections with per-item profiles, and linked token/collection companions. Details: [docs/ASSET-PAGES.md](docs/ASSET-PAGES.md) |
+| 🖼️ Asset | `/asset/:address`, `/asset/:address/item/:tokenId`, `/tokens`, `/items/:contract/:itemId` | Metadata scan, NFT collections, game items & non-transferable soulbound items, and linked companions. Details: [docs/ASSET-PAGES.md](docs/ASSET-PAGES.md) |
 | 📡 RPC catalog | `/tools/rpc-catalog` | Live `boing_getRpcMethodCatalog` |
-| ❤️ Node health | `/tools/node-health` | Height, sync, optional `boing_health` |
+| ❤️ Node health | `/tools/node-health` | Height, sync, `/live` & `/ready` probes, optional `boing_health` |
 | Account proof | `/tools/account-proof` | `boing_getAccountProof` + `boing_verifyAccountProof`, root anchored to recent block state roots |
 | 📖 About | [`/about`](https://boing.observer/about) | Six pillars PDF |
 
@@ -55,7 +55,7 @@ Network selector: **Testnet** by default. **Mainnet** only appears as live when 
 
 - **Next.js 15** (App Router), React 18, TypeScript
 - **Tailwind CSS** with Boing design tokens (Comfortaa, deep navy, electric blue accent)
-- **RPC** — Browser: same-origin `POST /api/rpc`. Server routes: direct HTTP. DEX tooling uses **`@boing-network/boing-sdk@^0.5.41`** from npm
+- **RPC** — Browser: same-origin `POST /api/rpc`. Server routes: direct HTTP. Protocol & DEX tooling uses **`@boing-network/boing-sdk@^0.7.0`** from npm
 - **Cloudflare** — OpenNext adapter → Workers; custom domain **boing.observer**
 
 ## 🚀 Setup
@@ -114,13 +114,14 @@ and sends an enforcing, nonce-based Content-Security-Policy (the root layout is 
 
 ### RPC retries and “Method not found”
 
-- Browser calls **`POST /api/rpc`**. Client retries **once** on network errors, HTTP 429, and 5xx. The proxy fails over to Fly origins on **403, 502-504, 521-526, 530** and Cloudflare challenge pages.
-- The proxy only forwards an allow-list of methods (`src/lib/rpc-proxy-policy.ts`), rejects batches, requires `params` to be an array of at most 8 items, and caps request bodies at 1 MiB and responses at 6 MiB (aligned with the public RPC gateway). Incomplete or non-JSON upstream bodies are not forwarded. Other methods get JSON-RPC `-32601`.
-- **Slim block fetches:** home, block, tx, and search call `boing_getBlockByHeight` / `ByHash` with `include_code=false` so PutBlob/deploy bytes stay `{ omitted, size, hash }` stubs under the 6 MiB cap. Small ContractCall calldata may be restored best-effort afterward.
-- **PutBlob bytes** are not on the JSON-RPC proxy. `GET /api/blob/download` streams from Fly-direct: Phase 34 wallet proof (publisher / grant) first; operator / `BOING_BLOB_DOWNLOAD_TOKENS` as override. ACL metadata: `GET /api/blob/access` → `boing_getBlobAccess`.
+- Browser calls **`POST /api/rpc`**. Client retries once on transient network errors, HTTP 429 (honoring capped `Retry-After` backoff), and 5xx. Upstream HTTP 429 now propagates as **HTTP 429 + `Retry-After`** (with a `-32016` JSON-RPC error body) rather than HTTP 200. The proxy fails over to Fly origins only on transport/gateway failures (**403, 502-504, 521-526, 530**, Cloudflare challenge pages, or upstream `-32000` errors) and never rotates on **429**, client 4xx errors, or JSON-RPC `-32601` / protocol rejections.
+- The proxy forwards only the read methods the browser UI calls plus `boing_faucetRequest` (`src/lib/rpc-proxy-policy.ts`), allows **read-only JSON-RPC batch arrays of 1–32 items** weighted by item count in the rate limiter (with per-item edge caching; `boing_faucetRequest`, `boing_qaCheck`, and `boing_simulateContractCall` are rejected in batches, and fallback single calls are capped at 4 concurrent), requires `params` to be an array of at most 8 items, and caps request bodies at 1 MiB and responses at 6 MiB (aligned with the public RPC gateway). Incomplete, HTML, or Cloudflare plain-text `error code` upstream bodies are rejected cleanly before parsing. Disallowed methods get JSON-RPC `-32601`.
+- **Slim block fetches & bounded Worker scans:** home, block, tx, and server routes fetch `boing_getBlockByHeight` / `ByHash` with `include_code=false` (batched up to 32 per HTTP POST via `src/lib/batch-blocks.ts` with binary-split fallback) so PutBlob/deploy bytes stay `{ omitted, size, hash }` stubs under the 6 MiB cap and Worker subrequest limits. Deploy addresses (including CREATE2) derive directly from omitted bytecode `BLAKE3` hashes, and small ContractCall calldata is restored best-effort afterward.
+- **PutBlob bytes** are not on the JSON-RPC proxy (`boing_getBlob` stays denied). `GET /api/blob/download` streams from Fly-direct: Phase 34 wallet proof (publisher / grant) first; operator / `BOING_BLOB_DOWNLOAD_TOKENS` as override. ACL metadata: `GET /api/blob/access` → `boing_getBlobAccess`.
 - Global security headers (nosniff, `X-Frame-Options: DENY`, HSTS, Permissions-Policy, baseline CSP) come from `security-headers.mjs`.
 - There is **no** automatic failover on **`Method not found`**. `/qa` still shows **canonical QA JSON and doc links** when `boing_getQaRegistry` fails. See [THREE-CODEBASE-ALIGNMENT.md §2.1](https://github.com/Boing-Network/boing.network/blob/main/docs/THREE-CODEBASE-ALIGNMENT.md#21-qa-registry-rpc-boing_getqaregistry--two-different-surfaces).
 - **`/dex/pools`** uses **`@boing-network/boing-sdk` against RPC** today. Optional Worker directory: [HANDOFF_NATIVE_DEX_DIRECTORY_R2_AND_CHAIN.md](https://github.com/Boing-Network/boing.network/blob/main/docs/HANDOFF_NATIVE_DEX_DIRECTORY_R2_AND_CHAIN.md).
+- **Node health probes & `GET /ws` boundary:** `/tools/node-health` queries fixed `/live` and `/ready` paths through `GET /api/node/probes`. Browser traffic stays on same-origin `/api/rpc` polling (`connect-src 'self'`; upstream `GET /ws` is not exposed directly).
 - Public testnet backend is **`boing-testnet-1` only** (`boing-testnet-2` retired).
 
 ## ☁️ Hosting on Cloudflare

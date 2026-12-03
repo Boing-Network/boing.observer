@@ -29,8 +29,8 @@ export default function DexQuotePage() {
       <header className="space-y-2">
         <h1 className="page-title font-display">Native DEX route quotes</h1>
         <p className="text-[var(--text-secondary)] leading-relaxed">
-          Preview read-only swap routes across known pools. {BRAND.financeName} is where you {BRAND.financeLine.toLowerCase()}.
-          This page does not execute trades — use {BRAND.expressName} or your dApp for that.{" "}
+          Preview read-only swap routes across known pools. {BRAND.financeName} ({BRAND.financeLine}) handles live
+          swaps and pool management. This page does not execute trades — use {BRAND.expressName} or your dApp for that.{" "}
           <a href={FINANCE_URL} className="text-network-cyan hover:underline" target="_blank" rel="noopener noreferrer">
             {BRAND.financeName}
           </a>

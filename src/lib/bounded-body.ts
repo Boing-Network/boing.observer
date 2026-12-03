@@ -4,7 +4,7 @@
  * so an untrusted gateway cannot make the Worker allocate an arbitrarily large string.
  * Returns `null` when the body is larger than the cap (or unreadable).
  */
-export async function readTextCapped(res: Response, maxBytes: number): Promise<string | null> {
+export async function readTextCapped(res: Pick<Response, "headers" | "body">, maxBytes: number): Promise<string | null> {
   const declared = Number(res.headers.get("content-length") ?? "");
   if (Number.isFinite(declared) && declared > maxBytes) {
     try {

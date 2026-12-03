@@ -46,7 +46,7 @@ test.describe("Boing Observer smoke", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/");
     await page.getByRole("button", { name: "Open menu" }).click();
-    await page.getByRole("dialog", { name: "Site navigation and search" }).getByRole("link", { name: "Tools", exact: true }).click();
+    await page.getByRole("dialog", { name: "Site navigation" }).getByRole("link", { name: "Tools", exact: true }).click();
     await expect(page).toHaveURL(/\/tools$/);
   });
 

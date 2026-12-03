@@ -31,7 +31,7 @@ export function isRpcUnreachableError(error: unknown): boolean {
 
 const NODES_UNAVAILABLE_MESSAGE =
   "Boing Network nodes are not yet available for this network. " +
-  "The RPC may be unreachable or CORS may be blocking requests.";
+  "The configured public RPC endpoint may be temporarily unavailable or unreachable.";
 
 /**
  * Returns a user-friendly message for RPC errors.
