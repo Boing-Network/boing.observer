@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { BoingRpcError } from "@boing-network/boing-sdk";
+import { rpcErrorHttpResponse } from "@/lib/api-rpc-error";
 import { defaultTokenIndexCacheTtlSeconds } from "@/lib/token-index/cache-logic";
 import { buildTokenIndexForHeightRange } from "@/lib/token-index/build-token-index";
 import {
@@ -171,12 +171,6 @@ export async function GET(req: NextRequest) {
       return NextResponse.json(payload);
     });
   } catch (e) {
-    const message =
-      e instanceof BoingRpcError
-        ? `${e.message} (RPC ${e.method ?? "?"})`
-        : e instanceof Error
-          ? e.message
-          : "Unknown error";
-    return NextResponse.json({ error: message }, { status: 502 });
+    return rpcErrorHttpResponse(e);
   }
 }

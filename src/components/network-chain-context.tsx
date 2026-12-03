@@ -16,11 +16,11 @@ import { RpcDownNotice, Skeleton } from "@/components/loading-states";
 const REFRESH_INTERVAL_MS = 20_000;
 
 export function NetworkChainContext() {
-  const { network } = useNetwork();
+  const { network, ready } = useNetwork();
   const [sync, setSync] = useState<BoingSyncState | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const { storageActivation } = useNodeProtocolInfo(network);
+  const { storageActivation } = useNodeProtocolInfo(network, ready);
 
   const load = useCallback(async () => {
     setError(null);
@@ -36,10 +36,11 @@ export function NetworkChainContext() {
   }, [network]);
 
   useEffect(() => {
+    if (!ready) return;
     void load();
-  }, [load]);
+  }, [ready, load]);
 
-  useVisibleInterval(() => void load(), REFRESH_INTERVAL_MS);
+  useVisibleInterval(() => void load(), ready ? REFRESH_INTERVAL_MS : null);
 
   const hashLink = sync?.latest_block_hash
     ? hexForLink(sync.latest_block_hash)

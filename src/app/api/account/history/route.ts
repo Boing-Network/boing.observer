@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { BoingRpcError, validateHex32 } from "@boing-network/boing-sdk";
+import { validateHex32 } from "@boing-network/boing-sdk";
 import {
   ACCOUNT_TX_HISTORY_WINDOWS,
   DEFAULT_ACCOUNT_TX_HISTORY_WINDOW,
@@ -8,6 +8,7 @@ import {
   type AccountTxHistoryScanBlock,
   type IndexedAccountTxRow,
 } from "@/lib/account-tx-history";
+import { rpcErrorHttpResponse } from "@/lib/api-rpc-error";
 import { fetchBlocksRangeBatched } from "@/lib/batch-blocks";
 import { createServerBoingClient, isFailoverEligibleRpcError } from "@/lib/server-boing-client";
 import { getRpcBaseUrl, getTestnetRpcCandidates, isMainnetConfigured, rpcCall } from "@/lib/rpc-client";
@@ -28,6 +29,25 @@ function parseNetwork(v: string | null): NetworkId | null {
 
 type Rpc = <T>(method: string, params: unknown[]) => Promise<T>;
 
+function isUnsupportedIndexedHistoryError(err: unknown): boolean {
+  const e = err as { code?: unknown; httpStatus?: unknown; status?: unknown; message?: unknown } | null;
+  const code = typeof e?.code === "number" ? e.code : null;
+  const httpStatus =
+    typeof e?.httpStatus === "number"
+      ? e.httpStatus
+      : typeof e?.status === "number"
+        ? e.status
+        : null;
+  const msg = typeof e?.message === "string" ? e.message : "";
+  return (
+    code === -32_601 ||
+    httpStatus === 404 ||
+    httpStatus === 405 ||
+    httpStatus === 501 ||
+    /method not found/i.test(msg)
+  );
+}
+
 async function fetchIndexedWindow(
   rpc: Rpc,
   address64: string,
@@ -42,8 +62,18 @@ async function fetchIndexedWindow(
     try {
       result = await rpc("boing_getAccountTransactions", [`0x${address64}`, { cursor, limit: 100 }]);
       supported = true;
-    } catch {
-      return { items: [], pages, supported: page > 0 };
+    } catch (e) {
+      if (page === 0) {
+        if (isUnsupportedIndexedHistoryError(e)) {
+          return { items: [], pages, supported: false };
+        }
+        throw e;
+      }
+      return {
+        items: collectIndexedAccountTxHistory(rows, { minHeight: fromHeight }),
+        pages,
+        supported: true,
+      };
     }
     pages += 1;
     const batch = result.transactions ?? [];
@@ -173,12 +203,6 @@ export async function GET(req: NextRequest) {
       });
     });
   } catch (e) {
-    const message =
-      e instanceof BoingRpcError
-        ? `${e.message} (RPC ${e.method ?? "?"})`
-        : e instanceof Error
-          ? e.message
-          : "Unknown error";
-    return NextResponse.json({ error: message }, { status: 502 });
+    return rpcErrorHttpResponse(e);
   }
 }

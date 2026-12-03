@@ -69,10 +69,11 @@ Workers & Pages -> boing-observer -> Domains & Routes.
 
 - Global headers: `security-headers.mjs` (see [HANDOFF.md](../HANDOFF.md)). Changing them requires updating
   `src/lib/security-headers.test.ts`.
-- `/api/rpc` policy is in `src/lib/rpc-proxy-policy.ts` (read-only allow-list aligned with upstream `BOING_RPC_SUPPORTED_METHODS`, up to `32` items per read batch while disallowing `boing_faucetRequest` in batches, param/id validation, size caps). Upstream `429` / `-32016` and client `4xx` / protocol errors propagate directly without failing over (`isFailoverEligibleRpcError`). To expose a new method to the browser, add it to `ALLOWED_RPC_METHODS` and its tests.
+- `/api/rpc` policy is in `src/lib/rpc-proxy-policy.ts` (read-only allow-list aligned with upstream `BOING_RPC_SUPPORTED_METHODS`, up to `32` items per read batch while disallowing `boing_faucetRequest` in batches, param/id validation, size caps). Upstream `429` / `-32016` and client `4xx` / protocol errors propagate directly without failing over (`isFailoverEligibleRpcError`). Direct server API routes share `src/lib/api-rpc-error.ts` (`rpcErrorHttpResponse`), preserving HTTP `429` + `Retry-After` and mapping `-32057` (missing/invalid operator token) to `403`. To expose a new method to the browser, add it to `ALLOWED_RPC_METHODS` and its tests.
+- **Node health probes (`/api/node/probes`) & `GET /ws`:** `GET /api/node/probes?network=testnet|mainnet` only hits fixed `/live.json` → `/live` and `/ready.json` → `/ready` paths on configured RPC origins (`redirect: "error"`, 8 KiB streaming cap; never accepts arbitrary host/path inputs), propagates `429`, surfaces node `503` readiness reasons, and runs under the default `API_RATE_LIMITER` bucket (120/min per-isolate). Upstream `GET /ws` (`newHeads`) is intentionally **not** exposed to browsers because `connect-src 'self'` blocks direct WebSockets and OpenNext Workers lack stateful WS relay routing; the explorer retains 30–60 s polling on `/` via `/api/rpc`.
 - **Rate limiting** (`src/middleware.ts` + `src/lib/rate-limit.ts`), per client IP (`cf-connecting-ip`, then `x-real-ip` / `x-forwarded-for`), fixed one-minute windows:
   `/api/rpc` 240, heavy routes (`account/history`, `account/nfts`, `asset/*`, `tokens/index`, `contract/interface`, `dex/*`, `blob/*`) 60,
-  `/api/qa/vote` 10, `/api/csp-report` 20, other `/api/*` 120. Over the limit returns `429` with `Retry-After` and
+  `/api/qa/vote` 10, `/api/csp-report` 20, other `/api/*` (including `/api/node/probes`) 120. Over the limit returns `429` with `Retry-After` and
   `code: "rate_limited"`; the explorer client shows "Too many requests. Try again in N seconds." and does not auto-retry a
   `Retry-After` > 1 s. **Caveat:** without a binding the counters live in each Worker isolate's memory, so the global limit is looser
   than configured and resets when an isolate is evicted. For a shared limit add the Workers Rate Limiting binding named
@@ -88,8 +89,7 @@ Workers & Pages -> boing-observer -> Domains & Routes.
   Violations are logged by `/api/csp-report` (see `wrangler tail`); after a deploy, watch it for a day. To summarize a capture (grouped by directive and blocked origin, with page paths), run `npx wrangler tail boing-observer --format json > csp.log` while traffic flows, then `npm run csp:summary -- csp.log` (add `--exclude smoke-test` to set aside the synthetic post-deploy report; excluded reports are still counted separately). **There is nothing to delete:** the route stores nothing, so a report such as the "smoke-test" one is just a log line that ages out of `wrangler tail` / Workers Logs retention; filter it with `--exclude` instead. Third-party scripts are not
   allowed: any new analytics/widget needs a deliberate `script-src` change in `src/lib/csp.ts` plus a test. Coverage: `e2e/csp.spec.ts`
   (headers, nonce on every script, no `securitypolicyviolation` on nine routes, inline handlers blocked, https images allowed).
-- Bodies from third-party gateways (token metadata, blob error text) are read with `src/lib/bounded-body.ts`: the size cap is applied
-  while streaming, before the body is buffered.
+- Bodies from third-party gateways (token metadata, blob error text, published contract interfaces) are read with `src/lib/bounded-body.ts` or streaming byte caps in `src/lib/published-interface.ts`: the size cap is applied while streaming, before the body is buffered, and published interface `https:` fetches reject redirects (`redirect: "error"`) and loopback/private/link-local/metadata SSRF hosts (`isDisallowedExternalHost`).
 
 ## Rate limiting setup (Cloudflare)
 

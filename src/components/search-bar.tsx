@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useId, useState } from "react";
 import { useNetwork } from "@/context/network-context";
 import { fetchBlockByHash, fetchTransactionReceipt } from "@/lib/rpc-methods";
+import { getFriendlyRpcErrorMessage } from "@/lib/rpc-status";
 import { explorerAssetHref } from "@/lib/explorer-href";
 import { isHex64, normalizeHex64, type NetworkId } from "@/lib/rpc-types";
 import { looksLikeBoingName, nameHref, normalizeBoingName } from "@/lib/boing-names";
@@ -35,15 +36,22 @@ export function SearchBar({ layout = "inline", className = "max-w-lg", size = "m
     const q = value.trim();
     setError("");
     if (!q) return;
-    if (looksLikeBoingName(q)) {
+    if (looksLikeBoingName(q) || q.toLowerCase().endsWith(".boing")) {
       const v = normalizeBoingName(q);
       if (v.ok) {
         router.push(nameHref(v.label, network));
-        return;
+      } else {
+        setError(v.error);
       }
+      return;
     }
     if (HEIGHT.test(q)) {
-      router.push(`/block/${q}?network=${network}`);
+      const height = Number(q);
+      if (!Number.isSafeInteger(height)) {
+        setError("Block height is out of range.");
+        return;
+      }
+      router.push(`/block/${height}?network=${network}`);
       return;
     }
     if (isHex64(q)) {
@@ -62,9 +70,15 @@ export function SearchBar({ layout = "inline", className = "max-w-lg", size = "m
           router.push(`/block/hash/${hex}?network=${network}`);
           return;
         }
+        if (txSettled.status === "rejected" && blockSettled.status === "rejected") {
+          setError(
+            getFriendlyRpcErrorMessage(txSettled.reason ?? blockSettled.reason, network, "general"),
+          );
+          return;
+        }
         router.push(explorerAssetHref(hex, network));
-      } catch {
-        router.push(explorerAssetHref(hex, network));
+      } catch (e) {
+        setError(getFriendlyRpcErrorMessage(e, network, "general"));
       } finally {
         setLoading(false);
       }
@@ -122,7 +136,11 @@ export function SearchBar({ layout = "inline", className = "max-w-lg", size = "m
           {loading ? "…" : "Search"}
         </button>
       </form>
-      {error && <p className="mt-1.5 text-sm text-red-400">{error}</p>}
+      {error && (
+        <p className="mt-1.5 text-sm text-red-400" role="alert">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

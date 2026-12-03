@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { BoingRpcError, validateHex32 } from "@boing-network/boing-sdk";
-import { createServerBoingClient } from "@/lib/server-boing-client";
+import { validateHex32 } from "@boing-network/boing-sdk";
+import { rpcErrorHttpResponse } from "@/lib/api-rpc-error";
+import { withServerBoingClientFailover } from "@/lib/server-boing-client";
 import { dexDiagnosticsEnabled } from "@/lib/server-dex-factory";
 import { resolveNativeDexFactoryForExplorer } from "@/lib/resolve-native-dex-factory";
-import { getRpcBaseUrl, isMainnetConfigured } from "@/lib/rpc-client";
+import { isMainnetConfigured } from "@/lib/rpc-client";
 import type { NetworkId } from "@/lib/rpc-types";
 
 function parseNetwork(v: string | null): NetworkId | null {
@@ -42,57 +43,52 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const client = createServerBoingClient(network);
-    const factory = factoryOverride ?? (await resolveNativeDexFactoryForExplorer(client));
-    if (!factory) {
-      return NextResponse.json({
-        supported: false as const,
-        reason: "no_canonical_factory",
-        message:
-          "No canonical native DEX factory on this RPC (end_user.canonical_native_dex_factory is null, and this host has no factory override). This page lists tokens in registered pools only — deploying a token on Boing Finance does not add it here. After the deploy is included in a block, use the Token & asset index (/tokens).",
+    return await withServerBoingClientFailover(network, async (client, baseUrl) => {
+      const factory = factoryOverride ?? (await resolveNativeDexFactoryForExplorer(client));
+      if (!factory) {
+        return NextResponse.json({
+          supported: false as const,
+          reason: "no_canonical_factory",
+          message:
+            "No canonical native DEX factory on this RPC (end_user.canonical_native_dex_factory is null, and this host has no factory override). This page lists tokens in registered pools only — deploying a token on Boing Finance does not add it here. After the deploy is included in a block, use the Token & asset index (/tokens).",
+        });
+      }
+
+      const [page, netInfo] = await Promise.all([
+        client.listDexTokensPage({
+          factory,
+          cursor: cursor || null,
+          limit,
+          light,
+          includeDiagnostics: wantDiagnostics,
+        }),
+        client.getNetworkInfo(),
+      ]);
+
+      let rpcHost: string;
+      try {
+        rpcHost = new URL(baseUrl).hostname;
+      } catch {
+        rpcHost = "";
+      }
+
+      const tokens = page.tokens.map((row) => {
+        const { diagnostics: _omit, ...rest } = row;
+        void _omit;
+        return rest;
       });
-    }
 
-    const [page, netInfo] = await Promise.all([
-      client.listDexTokensPage({
+      return NextResponse.json({
+        supported: true as const,
         factory,
-        cursor: cursor || null,
-        limit,
-        light,
-        includeDiagnostics: wantDiagnostics,
-      }),
-      client.getNetworkInfo(),
-    ]);
-
-    let rpcHost: string;
-    try {
-      rpcHost = new URL(getRpcBaseUrl(network)).hostname;
-    } catch {
-      rpcHost = "";
-    }
-
-    const tokens = page.tokens.map((row) => {
-      const { diagnostics: _omit, ...rest } = row;
-      void _omit;
-      return rest;
-    });
-
-    return NextResponse.json({
-      supported: true as const,
-      factory,
-      tipHeight: netInfo.head_height,
-      rpcHost,
-      tokens,
-      nextCursor: page.nextCursor,
-      ...(wantDiagnostics && page.diagnostics ? { diagnostics: page.diagnostics } : {}),
+        tipHeight: netInfo.head_height,
+        rpcHost,
+        tokens,
+        nextCursor: page.nextCursor,
+        ...(wantDiagnostics && page.diagnostics ? { diagnostics: page.diagnostics } : {}),
+      });
     });
   } catch (e) {
-    const message =
-      e instanceof BoingRpcError
-        ? `${e.message} (RPC ${e.method ?? "?"})`
-        : e instanceof Error
-          ? e.message
-          : "Unknown error";
-    return NextResponse.json({ error: message }, { status: 502 });
+    return rpcErrorHttpResponse(e);
   }
 }

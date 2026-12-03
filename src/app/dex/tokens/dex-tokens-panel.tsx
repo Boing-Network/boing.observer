@@ -69,7 +69,7 @@ function assetPath(hexWith0x: string, network: string): string {
 }
 
 export function DexTokensPanel() {
-  const { network } = useNetwork();
+  const { network, ready } = useNetwork();
   const [rows, setRows] = useState<DexTokenRow[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [factory, setFactory] = useState<string | null>(null);
@@ -151,6 +151,7 @@ export function DexTokensPanel() {
   }, []);
 
   useEffect(() => {
+    if (!ready) return;
     let cancelled = false;
     setLoading(true);
     setError(null);
@@ -160,10 +161,11 @@ export function DexTokensPanel() {
     return () => {
       cancelled = true;
     };
-  }, [loadPage]);
+  }, [ready, loadPage]);
 
   // Join Create Token logos from the token index (description_hash → R2 image).
   useEffect(() => {
+    if (!ready) return;
     let cancelled = false;
     setIconHints({});
     attemptedMeta.current = new Set();
@@ -202,7 +204,7 @@ export function DexTokensPanel() {
     return () => {
       cancelled = true;
     };
-  }, [network]);
+  }, [ready, network]);
 
   useEffect(() => {
     const missing = rows.filter((row) => {

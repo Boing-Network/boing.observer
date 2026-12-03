@@ -64,4 +64,40 @@ describe("GET /api/account/history", () => {
     expect(json.source).toBe("scan");
     expect(mockFetchBlocksRangeBatched).toHaveBeenCalledTimes(1);
   });
+
+  it("returns HTTP 429 with Retry-After and skips block scan when indexed history is rate-limited", async () => {
+    const { BoingRpcCallError } = await import("@/lib/rpc-error");
+    mockRpcCall.mockImplementation(async (_n: string, _b: string, method: string) => {
+      if (method === "boing_getNetworkInfo") return { head_height: 500 };
+      if (method === "boing_getAccountTransactions") {
+        throw new BoingRpcCallError("HTTP 429", { httpStatus: 429, retryAfterSeconds: 4 });
+      }
+      throw new Error(`Unexpected RPC method ${method}`);
+    });
+
+    const req = new NextRequest(`http://localhost/api/account/history?network=testnet&id=0x${ADDR}`);
+    const res = await GET(req);
+    expect(res.status).toBe(429);
+    expect(res.headers.get("Retry-After")).toBe("4");
+    expect(mockFetchBlocksRangeBatched).not.toHaveBeenCalled();
+  });
+
+  it("falls back to block scan when boing_getAccountTransactions returns -32601 Method not found", async () => {
+    const { BoingRpcCallError } = await import("@/lib/rpc-error");
+    mockRpcCall.mockImplementation(async (_n: string, _b: string, method: string) => {
+      if (method === "boing_getNetworkInfo") return { head_height: 100 };
+      if (method === "boing_getAccountTransactions") {
+        throw new BoingRpcCallError("Method not found", { code: -32601 });
+      }
+      throw new Error(`Unexpected RPC method ${method}`);
+    });
+    mockFetchBlocksRangeBatched.mockResolvedValue([]);
+
+    const req = new NextRequest(`http://localhost/api/account/history?network=testnet&id=0x${ADDR}`);
+    const res = await GET(req);
+    expect(res.status).toBe(200);
+    const json = (await res.json()) as { source?: string };
+    expect(json.source).toBe("scan");
+    expect(mockFetchBlocksRangeBatched).toHaveBeenCalledTimes(1);
+  });
 });

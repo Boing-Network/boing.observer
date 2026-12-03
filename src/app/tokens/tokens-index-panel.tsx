@@ -28,7 +28,7 @@ function tokenVisual(
 const WINDOW_OPTIONS = [128, 256, 512, 1024] as const;
 
 export function TokensIndexPanel() {
-  const { network } = useNetwork();
+  const { network, ready } = useNetwork();
   const [windowBlocks, setWindowBlocks] = useState<number>(512);
   const [data, setData] = useState<(TokenIndexResult & { note?: string; cacheMeta?: TokenIndexCacheMeta }) | null>(
     null,
@@ -72,8 +72,9 @@ export function TokensIndexPanel() {
   }, [network, windowBlocks]);
 
   useEffect(() => {
+    if (!ready) return;
     void load();
-  }, [load]);
+  }, [ready, load]);
 
   const filtered = useMemo(() => {
     const rows = data?.entries ?? [];

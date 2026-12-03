@@ -144,4 +144,31 @@ test.describe("node health + RPC catalog use chain metadata and protocol specs",
     await expect(page.getByTestId("protocol-specs")).toContainText("priority_tips", { timeout: 20_000 });
     await expect(page.getByTestId("protocol-specs")).toContainText("(v1)");
   });
+
+  test("node health renders HTTP /live and /ready probes including 503 not-ready reason", async ({ page }) => {
+    await mockRpc(page, {
+      boing_chainHeight: () => 42,
+      boing_getSyncState: () => ({ head_height: 42, finalized_height: 42, latest_block_hash: "0x" + "ab".repeat(32) }),
+    });
+    await page.route("**/api/node/probes**", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          network: "testnet",
+          rpcHost: "testnet-rpc.boing.network",
+          live: { ok: true, status: 200, detail: "ok" },
+          ready: { ok: false, status: 503, reason: "below_min_peers", detail: "below_min_peers" },
+        }),
+      });
+    });
+
+    await page.goto("/tools/node-health");
+    const probes = page.getByTestId("node-probes");
+    await expect(probes).toBeVisible({ timeout: 20_000 });
+    await expect(probes).toContainText("testnet-rpc.boing.network");
+    await expect(probes).toContainText("ok");
+    await expect(probes).toContainText("not ready");
+    await expect(probes).toContainText("below_min_peers");
+  });
 });

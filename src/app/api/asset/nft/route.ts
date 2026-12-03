@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { BoingRpcError, validateHex32 } from "@boing-network/boing-sdk";
-import { createServerBoingClient } from "@/lib/server-boing-client";
+import { validateHex32 } from "@boing-network/boing-sdk";
+import { rpcErrorHttpResponse } from "@/lib/api-rpc-error";
+import { withServerBoingClientFailover } from "@/lib/server-boing-client";
 import { probeReferenceNftItem } from "@/lib/reference-nft-probe";
-import { getRpcBaseUrl, isMainnetConfigured } from "@/lib/rpc-client";
+import { isMainnetConfigured } from "@/lib/rpc-client";
 import { normalizeHex64 } from "@/lib/rpc-types";
 import type { NetworkId } from "@/lib/rpc-types";
 
@@ -14,9 +15,9 @@ function parseNetwork(v: string | null): NetworkId | null {
   return null;
 }
 
-function rpcHostLabel(network: NetworkId): string {
+function hostFromUrl(baseUrl: string): string {
   try {
-    return new URL(getRpcBaseUrl(network)).hostname;
+    return new URL(baseUrl).hostname;
   } catch {
     return "(rpc)";
   }
@@ -60,49 +61,45 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const client = createServerBoingClient(network);
-    const info = await client.getNetworkInfo();
-    const item = await probeReferenceNftItem(client, collectionPrefixed, tokenIdPrefixed);
+    return await withServerBoingClientFailover(network, async (client, baseUrl) => {
+      const info = await client.getNetworkInfo();
+      const item = await probeReferenceNftItem(client, collectionPrefixed, tokenIdPrefixed);
+      const rpcHost = hostFromUrl(baseUrl);
 
-    if (!item) {
-      return NextResponse.json(
-        {
-          supported: true as const,
-          found: false as const,
-          network,
-          collection: collection64,
-          tokenId: tokenId64,
-          headHeight: info.head_height,
-          rpcHost: rpcHostLabel(network),
-          error:
-            "No owner or metadata storage for this token id on the collection contract. Confirm the collection AccountId and the opaque token id word (FreshMint uses sha256 of a listing key, not sequential #1..N).",
-        },
-        { status: 404 },
-      );
-    }
+      if (!item) {
+        return NextResponse.json(
+          {
+            supported: true as const,
+            found: false as const,
+            network,
+            collection: collection64,
+            tokenId: tokenId64,
+            headHeight: info.head_height,
+            rpcHost,
+            error:
+              "No owner or metadata storage for this token id on the collection contract. Confirm the collection AccountId and the opaque token id word (FreshMint uses sha256 of a listing key, not sequential #1..N).",
+          },
+          { status: 404 },
+        );
+      }
 
-    return NextResponse.json({
-      supported: true as const,
-      found: true as const,
-      network,
-      collection: collection64,
-      tokenId: item.tokenIdWord,
-      tokenIdU64: item.tokenIdU64,
-      headHeight: info.head_height,
-      rpcHost: rpcHostLabel(network),
-      owner: item.owner,
-      metadataHash: item.metadataHash || null,
-      imageUrl: item.imageUrl,
-      metadataUrl: item.metadataUrl,
-      metadataName: item.metadataName,
+      return NextResponse.json({
+        supported: true as const,
+        found: true as const,
+        network,
+        collection: collection64,
+        tokenId: item.tokenIdWord,
+        tokenIdU64: item.tokenIdU64,
+        headHeight: info.head_height,
+        rpcHost,
+        owner: item.owner,
+        metadataHash: item.metadataHash || null,
+        imageUrl: item.imageUrl,
+        metadataUrl: item.metadataUrl,
+        metadataName: item.metadataName,
+      });
     });
   } catch (e) {
-    const message =
-      e instanceof BoingRpcError
-        ? `${e.message} (RPC ${e.method ?? "?"})`
-        : e instanceof Error
-          ? e.message
-          : "Unknown error";
-    return NextResponse.json({ error: message }, { status: 502 });
+    return rpcErrorHttpResponse(e);
   }
 }

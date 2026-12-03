@@ -47,7 +47,7 @@ function assetPath(hexWith0x: string, network: string): string {
 }
 
 export function DexRpcPoolsSection() {
-  const { network } = useNetwork();
+  const { network, ready } = useNetwork();
   const [rows, setRows] = useState<DexPoolRow[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [factory, setFactory] = useState<string | null>(null);
@@ -127,6 +127,7 @@ export function DexRpcPoolsSection() {
   }, []);
 
   useEffect(() => {
+    if (!ready) return;
     let cancelled = false;
     setLoading(true);
     setError(null);
@@ -136,7 +137,7 @@ export function DexRpcPoolsSection() {
     return () => {
       cancelled = true;
     };
-  }, [loadPage]);
+  }, [ready, loadPage]);
 
   const loadMore = useCallback(async () => {
     if (!nextCursor) return;

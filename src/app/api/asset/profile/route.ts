@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { BoingRpcError, validateHex32 } from "@boing-network/boing-sdk";
+import { validateHex32 } from "@boing-network/boing-sdk";
+import { rpcErrorHttpResponse } from "@/lib/api-rpc-error";
 import { fetchBlocksByHeightsBatched } from "@/lib/batch-blocks";
 import { isFailoverEligibleRpcError, withServerBoingClientFailover } from "@/lib/server-boing-client";
 import { resolveNativeDexFactoryForExplorer } from "@/lib/resolve-native-dex-factory";
@@ -32,9 +33,9 @@ function parseNetwork(v: string | null): NetworkId | null {
   return null;
 }
 
-function rpcHostLabel(network: NetworkId): string {
+function hostFromUrl(baseUrl: string): string {
   try {
-    return new URL(getRpcBaseUrl(network)).hostname;
+    return new URL(baseUrl).hostname;
   } catch {
     return "(rpc)";
   }
@@ -76,7 +77,7 @@ export async function GET(req: NextRequest) {
     return await withServerBoingClientFailover(network, async (client, baseUrl) => {
       const info = await client.getNetworkInfo();
       const headHeight = info.head_height;
-      const rpcHost = rpcHostLabel(network);
+      const rpcHost = hostFromUrl(baseUrl);
 
       const factory = await resolveNativeDexFactoryForExplorer(client);
       let dexToken: Record<string, unknown> | null = null;
@@ -253,12 +254,6 @@ export async function GET(req: NextRequest) {
       });
     });
   } catch (e) {
-    const message =
-      e instanceof BoingRpcError
-        ? `${e.message} (RPC ${e.method ?? "?"})`
-        : e instanceof Error
-          ? e.message
-          : "Unknown error";
-    return NextResponse.json({ error: message }, { status: 502 });
+    return rpcErrorHttpResponse(e);
   }
 }

@@ -45,7 +45,7 @@ flowchart LR
 | 💱 DEX | `/dex/pools`, `/dex/quote` | Read-only directory + CP quotes via `@boing-network/boing-sdk` |
 | 🖼️ Asset | `/asset/:address`, `/asset/:address/item/:tokenId`, `/tokens` | Metadata scan, reference NFT collections with per-item profiles, and linked token/collection companions. Details: [docs/ASSET-PAGES.md](docs/ASSET-PAGES.md) |
 | 📡 RPC catalog | `/tools/rpc-catalog` | Live `boing_getRpcMethodCatalog` |
-| ❤️ Node health | `/tools/node-health` | Height, sync, optional `boing_health` |
+| ❤️ Node health | `/tools/node-health` | Height, sync, `/live` & `/ready` probes, optional `boing_health` |
 | Account proof | `/tools/account-proof` | `boing_getAccountProof` + `boing_verifyAccountProof`, root anchored to recent block state roots |
 | 📖 About | [`/about`](https://boing.observer/about) | Six pillars PDF |
 
@@ -121,6 +121,7 @@ and sends an enforcing, nonce-based Content-Security-Policy (the root layout is 
 - Global security headers (nosniff, `X-Frame-Options: DENY`, HSTS, Permissions-Policy, baseline CSP) come from `security-headers.mjs`.
 - There is **no** automatic failover on **`Method not found`**. `/qa` still shows **canonical QA JSON and doc links** when `boing_getQaRegistry` fails. See [THREE-CODEBASE-ALIGNMENT.md §2.1](https://github.com/Boing-Network/boing.network/blob/main/docs/THREE-CODEBASE-ALIGNMENT.md#21-qa-registry-rpc-boing_getqaregistry--two-different-surfaces).
 - **`/dex/pools`** uses **`@boing-network/boing-sdk` against RPC** today. Optional Worker directory: [HANDOFF_NATIVE_DEX_DIRECTORY_R2_AND_CHAIN.md](https://github.com/Boing-Network/boing.network/blob/main/docs/HANDOFF_NATIVE_DEX_DIRECTORY_R2_AND_CHAIN.md).
+- **Node health probes & `GET /ws` boundary:** `/tools/node-health` queries fixed `/live` and `/ready` paths through `GET /api/node/probes`. Browser traffic stays on same-origin `/api/rpc` polling (`connect-src 'self'`; upstream `GET /ws` is not exposed directly).
 - Public testnet backend is **`boing-testnet-1` only** (`boing-testnet-2` retired).
 
 ## ☁️ Hosting on Cloudflare

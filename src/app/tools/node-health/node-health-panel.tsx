@@ -6,16 +6,32 @@ import { fetchChainHeight, fetchSyncState, tryFetchBoingHealth } from "@/lib/rpc
 import type { BoingHealth, BoingSyncState } from "@/lib/rpc-types";
 import { QA_RPC_TWO_SURFACES_DOC_URL, RPC_SPEC_URL } from "@/lib/constants";
 import { chainIdMatches, networkMeta } from "@/lib/chain-metadata";
+import type { NodeProbesResponse } from "@/app/api/node/probes/route";
 
 type LoadState = {
   chainHeight: number | null;
   sync: BoingSyncState | null;
   health: BoingHealth | null;
+  probes: NodeProbesResponse | null;
   warnings: string[];
 };
 
+async function tryFetchNodeProbes(network: "testnet" | "mainnet"): Promise<NodeProbesResponse | null> {
+  try {
+    const res = await fetch(`/api/node/probes?network=${encodeURIComponent(network)}`, {
+      cache: "no-store",
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as NodeProbesResponse;
+    if (!data || typeof data !== "object" || !data.live || !data.ready) return null;
+    return data;
+  } catch {
+    return null;
+  }
+}
+
 export function NodeHealthPanel() {
-  const { network } = useNetwork();
+  const { network, ready } = useNetwork();
   const [data, setData] = useState<LoadState | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -24,10 +40,11 @@ export function NodeHealthPanel() {
     setData(null);
     const msg = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
     try {
-      const [hRes, sRes, healthRes] = await Promise.allSettled([
+      const [hRes, sRes, healthRes, probesRes] = await Promise.allSettled([
         fetchChainHeight(network),
         fetchSyncState(network),
         tryFetchBoingHealth(network),
+        tryFetchNodeProbes(network),
       ]);
       const warnings: string[] = [];
       if (hRes.status === "rejected") warnings.push(`boing_chainHeight: ${msg(hRes.reason)}`);
@@ -36,6 +53,7 @@ export function NodeHealthPanel() {
         chainHeight: hRes.status === "fulfilled" ? hRes.value : null,
         sync: sRes.status === "fulfilled" ? sRes.value : null,
         health: healthRes.status === "fulfilled" ? healthRes.value : null,
+        probes: probesRes.status === "fulfilled" ? probesRes.value : null,
         warnings,
       });
     } catch (e) {
@@ -43,6 +61,7 @@ export function NodeHealthPanel() {
         chainHeight: null,
         sync: null,
         health: null,
+        probes: null,
         warnings: [msg(e)],
       });
     } finally {
@@ -51,8 +70,9 @@ export function NodeHealthPanel() {
   }, [network]);
 
   useEffect(() => {
+    if (!ready) return;
     void load();
-  }, [load]);
+  }, [ready, load]);
 
   const headMismatch =
     data != null &&
@@ -76,8 +96,10 @@ export function NodeHealthPanel() {
 
       <p className="text-xs leading-relaxed text-[var(--text-muted)]">
         Compares <code className="rounded bg-white/10 px-1">boing_chainHeight</code>,{" "}
-        <code className="rounded bg-white/10 px-1">boing_getSyncState</code>, and optional{" "}
-        <code className="rounded bg-white/10 px-1">boing_health</code> on your selected RPC. If results differ from a
+        <code className="rounded bg-white/10 px-1">boing_getSyncState</code>, optional{" "}
+        <code className="rounded bg-white/10 px-1">boing_health</code>, and node{" "}
+        <code className="rounded bg-white/10 px-1">/live</code> +{" "}
+        <code className="rounded bg-white/10 px-1">/ready</code> probes on your selected RPC. If results differ from a
         local node, see{" "}
         <a href={QA_RPC_TWO_SURFACES_DOC_URL} className="text-network-cyan hover:underline" target="_blank" rel="noopener noreferrer">
           alignment §2.1
@@ -102,6 +124,43 @@ export function NodeHealthPanel() {
             <li key={i}>{w}</li>
           ))}
         </ul>
+      )}
+
+      {!loading && data && data.probes && (
+        <section className="glass-card space-y-3 p-4 sm:p-6" data-testid="node-probes">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-display text-lg font-semibold text-[var(--text-primary)]">
+              HTTP probes (<code className="text-sm">/live</code>, <code className="text-sm">/ready</code>)
+            </h2>
+            <span className="font-mono text-xs text-[var(--text-muted)]">{data.probes.rpcHost}</span>
+          </div>
+          <dl className="grid gap-3 text-sm sm:grid-cols-2">
+            <div>
+              <dt className="text-[var(--text-muted)]">GET /live</dt>
+              <dd className="mt-0.5 font-mono">
+                <span className={data.probes.live.ok ? "text-emerald-300" : "text-amber-300"}>
+                  {data.probes.live.ok ? "ok" : "unavailable"}
+                </span>{" "}
+                <span className="text-xs text-[var(--text-muted)]">
+                  (HTTP {data.probes.live.status ?? "—"}
+                  {data.probes.live.detail ? ` · ${data.probes.live.detail}` : ""})
+                </span>
+              </dd>
+            </div>
+            <div>
+              <dt className="text-[var(--text-muted)]">GET /ready</dt>
+              <dd className="mt-0.5 font-mono">
+                <span className={data.probes.ready.ok ? "text-emerald-300" : "text-amber-300"}>
+                  {data.probes.ready.ok ? "ready" : "not ready"}
+                </span>{" "}
+                <span className="text-xs text-[var(--text-muted)]">
+                  (HTTP {data.probes.ready.status ?? "—"}
+                  {data.probes.ready.reason ? ` · ${data.probes.ready.reason}` : ""})
+                </span>
+              </dd>
+            </div>
+          </dl>
+        </section>
       )}
 
       {!loading && data && (data.sync || data.chainHeight != null) && (

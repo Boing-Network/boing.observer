@@ -10,9 +10,8 @@ import { faucetRequest, type FaucetResult } from "@/lib/rpc-methods";
 import { toPrefixedHex64 } from "@/lib/rpc-types";
 import { getFriendlyRpcErrorMessage } from "@/lib/rpc-status";
 import {
-  BOING_EXPRESS_CHROME_STORE_URL,
   firstAccountHex,
-  getInjectedBoingProvider,
+  getBoingProviderWithWebFallback,
   mapWalletErrorToUi,
   walletMissingMessage,
   walletRequestAccounts,
@@ -23,7 +22,31 @@ export default function FaucetPage() {
   const [accountId, setAccountId] = useState("");
   const [result, setResult] = useState<FaucetResult | null>(null);
   const [loading, setLoading] = useState(false);
+  const [walletBusy, setWalletBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  async function fillFromWallet() {
+    setError(null);
+    const provider = getBoingProviderWithWebFallback(network);
+    if (!provider) {
+      setError(walletMissingMessage());
+      return;
+    }
+    setWalletBusy(true);
+    try {
+      const accounts = await walletRequestAccounts(provider);
+      const hex = firstAccountHex(accounts);
+      if (!hex) {
+        setError("Wallet did not return a valid 32-byte account address.");
+        return;
+      }
+      setAccountId(`0x${hex}`);
+    } catch (e) {
+      setError(mapWalletErrorToUi(e));
+    } finally {
+      setWalletBusy(false);
+    }
+  }
 
   async function handleRequest(e?: FormEvent) {
     e?.preventDefault();
@@ -113,13 +136,23 @@ export default function FaucetPage() {
             className="w-full rounded-lg border border-[var(--border-color)] bg-boing-navy-mid p-3 font-mono text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-2 focus:ring-network-cyan/50"
           />
         </div>
-        <button
-          type="submit"
-          disabled={loading || network === "mainnet"}
-          className="rounded-lg bg-network-cyan px-4 py-2 font-semibold text-boing-black hover:bg-network-cyan-light disabled:cursor-not-allowed disabled:opacity-60"
-        >
-          {loading ? "Requesting…" : "Request testnet BOING"}
-        </button>
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="submit"
+            disabled={loading || network === "mainnet"}
+            className="rounded-lg bg-network-cyan px-4 py-2 font-semibold text-boing-black hover:bg-network-cyan-light disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {loading ? "Requesting…" : "Request testnet BOING"}
+          </button>
+          <button
+            type="button"
+            disabled={walletBusy || loading || network === "mainnet"}
+            onClick={() => void fillFromWallet()}
+            className="rounded-lg border border-[var(--border-color)] px-4 py-2 text-sm font-medium text-network-cyan hover:border-network-cyan disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {walletBusy ? "Connecting wallet…" : "Fill from Boing Express"}
+          </button>
+        </div>
       </form>
 
       {error && (

@@ -31,7 +31,7 @@ function assetPath(hexWith0x: string, network: string): string {
 }
 
 export function PoolsPanel() {
-  const { network } = useNetwork();
+  const { network, ready } = useNetwork();
   const [logsMode, setLogsMode] = useState<LogsMode>("none");
   const [data, setData] = useState<SnapshotResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -67,8 +67,9 @@ export function PoolsPanel() {
   }, [network, logsMode]);
 
   useEffect(() => {
+    if (!ready) return;
     void load();
-  }, [load]);
+  }, [ready, load]);
 
   return (
     <div className="space-y-8">

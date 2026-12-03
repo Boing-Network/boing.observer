@@ -127,5 +127,61 @@ test.describe("Explorer account & transaction flows", () => {
       }
     }
   });
-});
 
+  test("search validates invalid .boing names and surfaces 429 instead of misrouting 64-hex queries", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await installMinimalRpcMocks(page);
+    await page.goto("/");
+
+    const input = page.getByRole("main").getByTestId("explorer-search-input");
+    await expect(input).toBeVisible();
+    await input.fill("ab.boing");
+    await input.press("Enter");
+    await expect(
+      page.getByRole("main").locator('[role="alert"]').filter({ hasText: /Names are 3-32 characters/i }),
+    ).toBeVisible();
+    expect(new URL(page.url()).pathname).toBe("/");
+
+    await page.route("**/api/rpc**", async (route) => {
+      await route.fulfill({
+        status: 429,
+        headers: { "Retry-After": "3" },
+        contentType: "application/json",
+        body: JSON.stringify({ error: "Rate limited", code: -32016 }),
+      });
+    });
+
+    await input.fill("a".repeat(64));
+    await input.press("Enter");
+    await expect(
+      page.getByRole("main").locator('[role="alert"]').filter({ hasText: /rate-limited|Too many requests|Try again/i }),
+    ).toBeVisible({ timeout: 10_000 });
+    expect(new URL(page.url()).pathname).toBe("/");
+  });
+
+  test("qa reviewer panel renders connect and install CTAs cleanly", async ({ page }) => {
+    await installMinimalRpcMocks(page, {
+      boing_qaPoolConfig: () => ({
+        max_pending_items: 20,
+        max_pending_per_deployer: 2,
+        review_window_secs: 604800,
+        quorum_fraction: 0.5,
+        allow_threshold_fraction: 0.66,
+        reject_threshold_fraction: 0.34,
+        default_on_expiry: "reject",
+        dev_open_voting: true,
+        public_membership: true,
+        administrator_count: 3,
+        accepts_new_pending: true,
+        pending_count: 0,
+      }),
+      boing_qaPoolList: () => ({ items: [] }),
+    });
+
+    await page.goto("/qa");
+    await expect(page.getByRole("button", { name: /Connect with boing\.express web wallet/i })).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(page.getByRole("link", { name: /Install Boing Express/i })).toBeVisible();
+  });
+});

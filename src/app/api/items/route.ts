@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getRpcBaseUrl, isMainnetConfigured, rpcCall } from "@/lib/rpc-client";
+import { classifyRpcHttpError } from "@/lib/api-rpc-error";
+import { isMainnetConfigured } from "@/lib/rpc-client";
 import { readJsonSafe } from "@/lib/safe-json";
+import { createRpcCaller } from "@/lib/tx-context-rpc";
 import type { NetworkId } from "@/lib/rpc-types";
 import {
   REF_MT_ADMIN_KEY_HEX,
@@ -150,11 +152,11 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const base = getRpcBaseUrl(net);
+    const rpc = createRpcCaller(net);
     const storage = (c: string, key: string) =>
-      rpcCall<unknown>(net, base, "boing_getContractStorage", [`0x${c}`, `0x${key}`]);
+      rpc("boing_getContractStorage", [`0x${c}`, `0x${key}`]);
 
-    const code = await rpcCall<unknown>(net, base, "boing_getContractCode", [`0x${contract}`]);
+    const code = await rpc("boing_getContractCode", [`0x${contract}`]);
     const isReference = isReferenceMultiTokenBytecode(contractCodeHexFromRpc(code));
     if (!isReference) {
       return json({ contract, itemId: itemId.toString(), isReference: false, network }, 200);
@@ -181,6 +183,14 @@ export async function GET(req: NextRequest) {
       holdersError: holders.ok ? null : holders.error ?? null,
     });
   } catch (e) {
-    return json({ error: e instanceof Error ? e.message : "RPC error", contract, network }, 502);
+    const info = classifyRpcHttpError(e, "RPC error");
+    const headers: Record<string, string> = { ...CORS };
+    if (info.status === 429 && info.retryAfterSeconds != null) {
+      headers["Retry-After"] = String(info.retryAfterSeconds);
+    }
+    return NextResponse.json(
+      { error: info.message, contract, network },
+      { status: info.status, headers },
+    );
   }
 }

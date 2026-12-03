@@ -7,6 +7,7 @@ import { encodeContractCall, returnWords, wordAsUint } from "@/lib/contract-call
 import { formatSelector, type ContractFunction } from "@/lib/contract-interfaces";
 import { explorerAccountHref, explorerBlockHeightHref } from "@/lib/explorer-href";
 import { getRpcBaseUrl, rpcCall } from "@/lib/rpc-client";
+import { getFriendlyRpcErrorMessage } from "@/lib/rpc-status";
 import type { NetworkId } from "@/lib/rpc-types";
 import { shortenHash } from "@/lib/rpc-types";
 import { readJsonSafe } from "@/lib/safe-json";
@@ -47,7 +48,7 @@ function ReadCall({ fn, network, address64 }: { fn: ContractFunction; network: N
       if (r.success === false) setErr(r.error || "The call failed (no return data).");
       else setWords(returnWords(r.return_data));
     } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
+      setErr(getFriendlyRpcErrorMessage(e, network, "general"));
     } finally {
       setBusy(false);
     }

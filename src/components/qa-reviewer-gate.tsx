@@ -349,6 +349,7 @@ export function QaReviewerSessionPanel({
         earn on-chain treasury rewards. No reviewer code is required.
       </p>
       {/* Extension when injected; otherwise the boing.express web wallet (popup approvals). */}
+      <div className="flex flex-wrap items-center gap-3">
         <button
           type="button"
           disabled={busy}
@@ -363,16 +364,17 @@ export function QaReviewerSessionPanel({
         >
           {busy ? "Connecting…" : session.walletDetected ? "Connect Boing Express" : "Connect with boing.express web wallet"}
         </button>
-      {!session.walletDetected ? (
-        <a
-          href={WALLET_URL}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex rounded-lg bg-network-cyan px-4 py-2 font-semibold text-boing-black hover:bg-network-cyan-light"
-        >
-          Install Boing Express
-        </a>
-      ) : null}
+        {!session.walletDetected ? (
+          <a
+            href={WALLET_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex rounded-lg border border-[var(--border-color)] px-4 py-2 font-medium text-network-cyan hover:border-network-cyan"
+          >
+            Install Boing Express
+          </a>
+        ) : null}
+      </div>
       {formError ? (
         <p className="text-xs text-rose-300" role="alert">
           {formError}

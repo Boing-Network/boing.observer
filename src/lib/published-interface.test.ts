@@ -6,6 +6,7 @@ import {
   bytesToHex,
   claimerKey,
   fieldKey,
+  isDisallowedExternalHost,
   nonceDerivedAddress,
   resolvePublishedInterface,
 } from "./published-interface";
@@ -144,3 +145,62 @@ describe("built-in hosting (boing://iface-blob/)", () => {
     expect(bad?.verified).toBe(false);
   });
 });
+
+describe("external URI SSRF guard", () => {
+  it("blocks loopback, private, link-local, internal, and IPv6 ULA/mapped hosts while allowing public domains", () => {
+    for (const blocked of [
+      "localhost",
+      "sub.localhost",
+      "node.local",
+      "service.internal",
+      "127.0.0.1",
+      "10.0.0.1",
+      "172.16.0.5",
+      "192.168.1.1",
+      "169.254.169.254",
+      "100.64.0.1",
+      "[::1]",
+      "[fe80::1]",
+      "[fc00::1]",
+      "[::ffff:127.0.0.1]",
+    ]) {
+      expect(isDisallowedExternalHost(blocked), blocked).toBe(true);
+    }
+    expect(isDisallowedExternalHost("boing.network")).toBe(false);
+    expect(isDisallowedExternalHost("1.1.1.1")).toBe(false);
+  });
+
+  it("rejects private/metadata HTTPS URIs in defaultFetcher before hitting network", async () => {
+    const hash = bytesToHex(blake3(new TextEncoder().encode(JSON_TEXT)));
+    const makePrivateRpc = (uri: string) => {
+      const store = new Map<string, string>();
+      store.set(claimerKey(CONTRACT), DEPLOYER);
+      store.set(fieldKey(CONTRACT, 8), DEPLOYER);
+      store.set(fieldKey(CONTRACT, 0), hash);
+      const u = new TextEncoder().encode(uri);
+      const len = new Uint8Array(32);
+      len[31] = u.length;
+      store.set(fieldKey(CONTRACT, 1), bytesToHex(len));
+      for (let i = 0; i * 32 < u.length; i++) {
+        const w = new Uint8Array(32);
+        w.set(u.slice(i * 32, i * 32 + 32));
+        store.set(fieldKey(CONTRACT, 2 + i), bytesToHex(w));
+      }
+      return async <T,>(method: string, params: unknown[]): Promise<T> => {
+        if (method === "boing_getContractStorage") {
+          return { value: `0x${store.get(String(params[1]).slice(2)) ?? "0".repeat(64)}` } as T;
+        }
+        if (method === "boing_getAccount") return { nonce: 20 } as T;
+        throw new Error(method);
+      };
+    };
+
+    const pub = await resolvePublishedInterface(
+      makePrivateRpc("https://169.254.169.254/latest/meta-data.json"),
+      CONTRACT,
+    );
+    expect(pub?.verified).toBe(false);
+    expect(pub?.problem).toMatch(/blocked private or local host/i);
+  });
+});
+
