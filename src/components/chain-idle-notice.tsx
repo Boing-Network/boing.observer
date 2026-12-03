@@ -26,7 +26,7 @@ export function formatAge(ms: number): string {
  * browser session.
  */
 export function ChainIdleNotice() {
-  const { network } = useNetwork();
+  const { network, ready } = useNetwork();
   const [tip, setTip] = useState<{ height: number; ageMs: number } | null>(null);
   const [dismissedAt, setDismissedAt] = useState<string | null>(null);
 
@@ -39,7 +39,7 @@ export function ChainIdleNotice() {
   }, []);
 
   const check = useCallback(async () => {
-    if (network !== "testnet") {
+    if (!ready || network !== "testnet") {
       setTip(null);
       return;
     }
@@ -55,13 +55,14 @@ export function ChainIdleNotice() {
     } catch {
       setTip(null);
     }
-  }, [network]);
+  }, [network, ready]);
 
   useEffect(() => {
+    if (!ready) return;
     void check();
-  }, [check]);
+  }, [check, ready]);
 
-  useVisibleInterval(() => void check(), CHECK_INTERVAL_MS);
+  useVisibleInterval(() => void check(), ready ? CHECK_INTERVAL_MS : null);
 
   if (!tip || tip.ageMs < IDLE_AFTER_MS || dismissedAt === String(tip.height)) return null;
 

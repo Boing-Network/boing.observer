@@ -7,6 +7,7 @@ import { resolveReceiptRetention, type ReceiptRetention } from "@/lib/receipt-re
 import { resolveStorageActivation, type StorageActivation } from "@/lib/storage-tree";
 
 export interface NodeProtocolInfo {
+  headHeight: number | null;
   storageActivation: StorageActivation;
   receiptRetention: ReceiptRetention;
 }
@@ -33,5 +34,15 @@ export function useNodeProtocolInfo(network: NetworkId, ready = true): NodeProto
       cancelled = true;
     };
   }, [network, ready]);
-  return { storageActivation: resolveStorageActivation(info), receiptRetention: resolveReceiptRetention(info) };
+  const rawHead =
+    info && typeof info === "object" && "head_height" in info
+      ? (info as { head_height?: unknown }).head_height
+      : null;
+  const headHeight =
+    typeof rawHead === "number" && Number.isSafeInteger(rawHead) && rawHead >= 0 ? rawHead : null;
+  return {
+    headHeight,
+    storageActivation: resolveStorageActivation(info),
+    receiptRetention: resolveReceiptRetention(info),
+  };
 }

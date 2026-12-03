@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { explorerAccountHref, explorerAssetHref, explorerItemHref } from "@/lib/explorer-href";
+import { readJsonSafe } from "@/lib/safe-json";
 import { shortenHash } from "@/lib/rpc-types";
 
 type Holder = { account: string; balance: string | null; lastBlockHeight: number; lastTxId: string };
@@ -48,8 +49,13 @@ export function ItemTypeView() {
     if (acct) u.searchParams.set("account", acct);
     fetch(u.toString(), { headers: { Accept: "application/json" } })
       .then(async (r) => {
-        const j = (await r.json()) as ItemInfo;
+        const parsed = await readJsonSafe<ItemInfo>(r);
         if (!live) return;
+        if (!parsed.ok) {
+          setError(parsed.error);
+          return;
+        }
+        const j = parsed.data;
         if (!r.ok) setError(j.error ?? `HTTP ${r.status}`);
         else setInfo(j);
       })

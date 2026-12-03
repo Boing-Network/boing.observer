@@ -9,7 +9,7 @@ import {
   writeTokenIndexDiskCache,
 } from "@/lib/token-index/file-cache-store";
 import { isMainnetConfigured } from "@/lib/rpc-client";
-import { createServerBoingClient } from "@/lib/server-boing-client";
+import { withServerBoingClientFailover } from "@/lib/server-boing-client";
 import type { NetworkId } from "@/lib/rpc-types";
 import { readCachedResult, writeCachedResult } from "@/lib/rpc-edge-cache";
 
@@ -23,10 +23,10 @@ export const maxDuration = 120;
 /** Node filesystem cache; explicit so route is not bundled for Edge (no `node:fs`). */
 export const runtime = "nodejs";
 
-const MAX_BLOCKS_PER_REQUEST = 2048;
+const MAX_BLOCKS_PER_REQUEST = 1024;
 /**
  * `refresh=1` is public (the Tokens page has a Refresh button), so a fresh snapshot younger than this is
- * served instead of rescanning: repeated refreshes cannot force back-to-back 2048-block RPC scans.
+ * served instead of rescanning: repeated refreshes cannot force back-to-back 1024-block RPC scans.
  */
 const MIN_REFRESH_INTERVAL_SEC = 60;
 
@@ -76,99 +76,100 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const client = createServerBoingClient(network);
-    const info = await client.getNetworkInfo();
-    const currentHead = info.head_height;
+    return await withServerBoingClientFailover(network, async (client) => {
+      const info = await client.getNetworkInfo();
+      const currentHead = info.head_height;
 
-    let fromHeight: number;
-    let toHeight: number;
+      let fromHeight: number;
+      let toHeight: number;
 
-    if (fromParam != null && toParam != null) {
-      fromHeight = parseInt(fromParam, 10);
-      toHeight = parseInt(toParam, 10);
-      if (!Number.isInteger(fromHeight) || !Number.isInteger(toHeight)) {
-        return NextResponse.json({ error: "fromHeight and toHeight must be integers" }, { status: 400 });
+      if (fromParam != null && toParam != null) {
+        fromHeight = parseInt(fromParam, 10);
+        toHeight = parseInt(toParam, 10);
+        if (!Number.isInteger(fromHeight) || !Number.isInteger(toHeight)) {
+          return NextResponse.json({ error: "fromHeight and toHeight must be integers" }, { status: 400 });
+        }
+        if (fromHeight < 0 || toHeight < fromHeight || toHeight > currentHead) {
+          return NextResponse.json(
+            { error: "Invalid range (need 0 ≤ fromHeight ≤ toHeight ≤ head)" },
+            { status: 400 },
+          );
+        }
+        const span = toHeight - fromHeight + 1;
+        if (span > MAX_BLOCKS_PER_REQUEST) {
+          return NextResponse.json(
+            {
+              error: `Range too large (${span} blocks). Max ${MAX_BLOCKS_PER_REQUEST} blocks per request — paginate with fromHeight/toHeight.`,
+            },
+            { status: 400 },
+          );
+        }
+      } else {
+        let window = parseInt(windowParam ?? "512", 10);
+        if (!Number.isFinite(window) || window < 1) window = 512;
+        window = Math.min(window, MAX_BLOCKS_PER_REQUEST);
+        toHeight = currentHead;
+        fromHeight = Math.max(0, toHeight - window + 1);
       }
-      if (fromHeight < 0 || toHeight < fromHeight || toHeight > currentHead) {
-        return NextResponse.json(
-          { error: "Invalid range (need 0 ≤ fromHeight ≤ toHeight ≤ head)" },
-          { status: 400 },
-        );
-      }
-      const span = toHeight - fromHeight + 1;
-      if (span > MAX_BLOCKS_PER_REQUEST) {
-        return NextResponse.json(
-          {
-            error: `Range too large (${span} blocks). Max ${MAX_BLOCKS_PER_REQUEST} blocks per request — paginate with fromHeight/toHeight.`,
-          },
-          { status: 400 },
-        );
-      }
-    } else {
-      let window = parseInt(windowParam ?? "512", 10);
-      if (!Number.isFinite(window) || window < 1) window = 512;
-      window = Math.min(window, MAX_BLOCKS_PER_REQUEST);
-      toHeight = currentHead;
-      fromHeight = Math.max(0, toHeight - window + 1);
-    }
 
-    if (cacheBackend === "file") {
-      const disk = await readTokenIndexDiskCache(network, fromHeight, toHeight);
-      if (disk.ok && (!refresh || snapshotAgeSeconds(disk.envelope.savedAt) < MIN_REFRESH_INTERVAL_SEC)) {
-        const e = disk.envelope;
-        return NextResponse.json({
-          ...e.result,
-          note: e.note,
-          cacheMeta: assembleTokenIndexCacheMeta({
-            backend: "file",
-            hit: true,
-            rpcRefreshed: false,
-            ttlSeconds: e.ttlSeconds,
-            savedAt: e.savedAt,
-            headWhenBuilt: e.headHeightWhenBuilt,
-            currentHead,
-            scannedToHeight: e.toHeight,
-            snapshotPersisted: true,
-          }),
+      if (cacheBackend === "file") {
+        const disk = await readTokenIndexDiskCache(network, fromHeight, toHeight);
+        if (disk.ok && (!refresh || snapshotAgeSeconds(disk.envelope.savedAt) < MIN_REFRESH_INTERVAL_SEC)) {
+          const e = disk.envelope;
+          return NextResponse.json({
+            ...e.result,
+            note: e.note,
+            cacheMeta: assembleTokenIndexCacheMeta({
+              backend: "file",
+              hit: true,
+              rpcRefreshed: false,
+              ttlSeconds: e.ttlSeconds,
+              savedAt: e.savedAt,
+              headWhenBuilt: e.headHeightWhenBuilt,
+              currentHead,
+              scannedToHeight: e.toHeight,
+              snapshotPersisted: true,
+            }),
+          });
+        }
+      }
+
+      const result = await buildTokenIndexForHeightRange(client, fromHeight, toHeight);
+      const headWhenBuilt = result.headHeight;
+
+      const savedAt = new Date().toISOString();
+      let persisted = false;
+      if (cacheBackend === "file") {
+        persisted = await writeTokenIndexDiskCache({
+          network,
+          fromHeight,
+          toHeight,
+          savedAt,
+          ttlSeconds,
+          headHeightWhenBuilt: headWhenBuilt,
+          note: INDEX_NOTE,
+          result,
         });
       }
-    }
 
-    const result = await buildTokenIndexForHeightRange(client, fromHeight, toHeight);
-    const headWhenBuilt = result.headHeight;
-
-    const savedAt = new Date().toISOString();
-    let persisted = false;
-    if (cacheBackend === "file") {
-      persisted = await writeTokenIndexDiskCache({
-        network,
-        fromHeight,
-        toHeight,
-        savedAt,
-        ttlSeconds,
-        headHeightWhenBuilt: headWhenBuilt,
+      const payload = {
+        ...result,
         note: INDEX_NOTE,
-        result,
-      });
-    }
-
-    const payload = {
-      ...result,
-      note: INDEX_NOTE,
-      cacheMeta: assembleTokenIndexCacheMeta({
-        backend: cacheBackend,
-        hit: false,
-        rpcRefreshed: true,
-        ttlSeconds,
-        savedAt: persisted ? savedAt : null,
-        headWhenBuilt,
-        currentHead,
-        scannedToHeight: toHeight,
-        snapshotPersisted: cacheBackend === "file" ? persisted : null,
-      }),
-    };
-    if (edgeKey) await writeCachedResult(network, "observer_tokensIndexWindow", edgeKey, payload, EDGE_WINDOW_TTL_SEC);
-    return NextResponse.json(payload);
+        cacheMeta: assembleTokenIndexCacheMeta({
+          backend: cacheBackend,
+          hit: false,
+          rpcRefreshed: true,
+          ttlSeconds,
+          savedAt: persisted ? savedAt : null,
+          headWhenBuilt,
+          currentHead,
+          scannedToHeight: toHeight,
+          snapshotPersisted: cacheBackend === "file" ? persisted : null,
+        }),
+      };
+      if (edgeKey) await writeCachedResult(network, "observer_tokensIndexWindow", edgeKey, payload, EDGE_WINDOW_TTL_SEC);
+      return NextResponse.json(payload);
+    });
   } catch (e) {
     const message =
       e instanceof BoingRpcError

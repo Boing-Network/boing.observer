@@ -9,6 +9,7 @@ import { explorerAccountHref, explorerBlockHeightHref } from "@/lib/explorer-hre
 import { getRpcBaseUrl, rpcCall } from "@/lib/rpc-client";
 import type { NetworkId } from "@/lib/rpc-types";
 import { shortenHash } from "@/lib/rpc-types";
+import { readJsonSafe } from "@/lib/safe-json";
 
 const SOURCE_LABEL: Record<ContractInterfaceResponse["source"], string> = {
   published: "Interface published on-chain by the contract deployer (hash verified)",
@@ -158,9 +159,18 @@ export function ContractFunctions({
     setData(null);
     setFailed(false);
     fetch(`/api/contract/interface?network=${network}&id=0x${address64}`)
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((j: ContractInterfaceResponse) => live && setData(j))
-      .catch(() => live && setFailed(true));
+      .then(async (r) => {
+        if (!r.ok) throw new Error(String(r.status));
+        const parsed = await readJsonSafe<ContractInterfaceResponse>(r);
+        if (!parsed.ok) throw new Error(parsed.error);
+        return parsed.data;
+      })
+      .then((j) => {
+        if (live) setData(j);
+      })
+      .catch(() => {
+        if (live) setFailed(true);
+      });
     return () => {
       live = false;
     };

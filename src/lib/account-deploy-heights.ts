@@ -1,3 +1,5 @@
+import { readJsonSafe } from "./safe-json";
+
 /**
  * Deploy heights for an account from the node's indexed `boing_getAccountTransactions`
  * (full history, deterministic paging) instead of a bounded recent-block window.
@@ -38,8 +40,13 @@ export async function fetchAccountDeployHeights(
           method: "boing_getAccountTransactions",
           params: [accountHex, { cursor, limit: 100 }],
         }),
+        signal: AbortSignal.timeout(15_000),
       });
-      j = await res.json();
+      const parsed = await readJsonSafe<typeof j>(res);
+      if (!parsed.ok) {
+        return { supported: page > 0, heights: deployHeightsFromRows(rows), scannedTxs: rows.length };
+      }
+      j = parsed.data;
     } catch {
       return { supported: page > 0, heights: deployHeightsFromRows(rows), scannedTxs: rows.length };
     }

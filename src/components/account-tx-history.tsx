@@ -9,6 +9,7 @@ import {
   type AccountTxHistoryItem,
 } from "@/lib/account-tx-history";
 import { explorerAccountHref, explorerBlockHeightHref, explorerTxHref } from "@/lib/explorer-href";
+import { readJsonSafe } from "@/lib/safe-json";
 import type { NetworkId } from "@/lib/rpc-types";
 import { shortenHash } from "@/lib/rpc-types";
 
@@ -58,7 +59,13 @@ export function AccountTxHistory({
       u.searchParams.set("id", `0x${address64}`);
       u.searchParams.set("window", String(windowBlocks));
       const res = await fetch(u.toString(), { headers: { Accept: "application/json" } });
-      const json = (await res.json()) as HistoryOk & { error?: string };
+      const parsed = await readJsonSafe<HistoryOk & { error?: string }>(res);
+      if (!parsed.ok) {
+        setData(null);
+        setError(parsed.error);
+        return;
+      }
+      const json = parsed.data;
       if (!res.ok) {
         setData(null);
         setError(json.error ?? `HTTP ${res.status}`);

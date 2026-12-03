@@ -2,7 +2,7 @@
  * Boing RPC method wrappers for the explorer.
  */
 
-import { rpcCall, getRpcBaseUrl } from "./rpc-client";
+import { rpcBatchCall, rpcCall, getRpcBaseUrl } from "./rpc-client";
 import type {
   Block,
   Account,
@@ -18,7 +18,7 @@ import type {
   TransactionReceipt,
 } from "./rpc-types";
 import { normalizeHex64 } from "./rpc-types";
-import { cachedRpc } from "./rpc-cache";
+import { cachedRpc, getCachedRpcPromise, setCachedRpcValue } from "./rpc-cache";
 import { normalizeBlock } from "./block-normalize";
 import { getTxPayloadInner, getTxPayloadKind } from "./tx-payload";
 
@@ -101,53 +101,61 @@ export async function fetchBlockByHash(
   );
 }
 
-/** Bound parallel tip-window fetches so one huge deploy block cannot stampede the RPC edge. */
-const RECENT_BLOCKS_CONCURRENCY = 4;
-
-async function mapPool<T, R>(
-  items: T[],
-  concurrency: number,
-  fn: (item: T, index: number) => Promise<R>
-): Promise<R[]> {
-  const results = new Array<R>(items.length);
-  let next = 0;
-  const workers = Array.from(
-    { length: Math.max(1, Math.min(concurrency, items.length || 1)) },
-    async () => {
-      while (true) {
-        const i = next;
-        next += 1;
-        if (i >= items.length) return;
-        results[i] = await fn(items[i], i);
-      }
-    }
-  );
-  await Promise.all(workers);
-  return results;
-}
-
-/** Newest-first window of recent blocks for home / dashboard widgets. */
+/** Newest-first window of recent blocks for home / dashboard widgets, fetched in JSON-RPC batches. */
 export async function fetchRecentBlocks(
   network: NetworkId,
   count: number
 ): Promise<{ height: number; blocks: Block[] }> {
+  const base = getRpcBaseUrl(network);
   const height = await fetchChainHeight(network);
   const heights = Array.from({ length: Math.max(0, count) }, (_, i) =>
     Math.max(0, height - i)
   );
-  // Soft-fail per height: oversized/truncated deploy blocks must not blank the whole home page.
-  const results = await mapPool(heights, RECENT_BLOCKS_CONCURRENCY, async (h) => {
-    try {
-      // Receipts for success filtering; include_code=false so tip deploy/blob bytes stay stubs
-      // (requires node support — older nodes ignore the 3rd param and may still return full code).
-      return await fetchBlockByHeight(network, h, true, false);
-    } catch {
-      return null;
-    }
-  });
-  const blocks = results.filter(
-    (b): b is Block => b != null && "hash" in b && "header" in b
+  const dedupedHeights = Array.from(new Set(heights));
+  const resolved = new Map<number, Block | null>();
+  const missing: number[] = [];
+
+  await Promise.all(
+    dedupedHeights.map(async (h) => {
+      const cacheKey = `${base}:boing_getBlockByHeight:${h}:r1:c0`;
+      const pending = getCachedRpcPromise<Block | null>(cacheKey);
+      if (pending) {
+        try {
+          resolved.set(h, await pending);
+          return;
+        } catch {
+          /* fall through to re-fetch */
+        }
+      }
+      missing.push(h);
+    }),
   );
+
+  if (missing.length > 0) {
+    const outcomes = await rpcBatchCall<Block | null>(
+      network,
+      base,
+      missing.map((h) => ({
+        method: "boing_getBlockByHeight",
+        params: [h, true, false],
+      })),
+    );
+    for (let i = 0; i < missing.length; i += 1) {
+      const h = missing[i]!;
+      const outcome = outcomes[i];
+      if (outcome && outcome.ok) {
+        const normalized = normalizeBlock(outcome.result);
+        setCachedRpcValue(`${base}:boing_getBlockByHeight:${h}:r1:c0`, normalized, RECEIPT_BLOCK_TTL_MS);
+        resolved.set(h, normalized);
+      } else {
+        resolved.set(h, null);
+      }
+    }
+  }
+
+  const blocks = heights
+    .map((h) => resolved.get(h) ?? null)
+    .filter((b): b is Block => b != null && "hash" in b && "header" in b);
   return { height, blocks };
 }
 

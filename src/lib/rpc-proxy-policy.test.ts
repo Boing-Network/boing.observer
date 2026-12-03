@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { ALLOWED_RPC_METHODS, MAX_RPC_PARAMS, validateProxyRequest } from "./rpc-proxy-policy";
+import {
+  ALLOWED_RPC_METHODS,
+  MAX_RPC_BATCH,
+  MAX_RPC_PARAMS,
+  validateProxyPayload,
+  validateProxyRequest,
+} from "./rpc-proxy-policy";
 
 describe("validateProxyRequest", () => {
   it("accepts an allowed method and forwards only the standard members", () => {
@@ -16,21 +22,48 @@ describe("validateProxyRequest", () => {
     });
   });
 
-  it("allows the read-only account proof methods", () => {
-    expect(ALLOWED_RPC_METHODS.has("boing_getAccountProof")).toBe(true);
-    expect(ALLOWED_RPC_METHODS.has("boing_verifyAccountProof")).toBe(true);
+  it("allows read-only upstream methods including proofs, tokens, DEX, validators, governance, and DAS", () => {
+    for (const m of [
+      "boing_getAccountProof",
+      "boing_verifyAccountProof",
+      "boing_getNetworkFeePolicy",
+      "boing_getBalance",
+      "boing_getLogs",
+      "boing_getAccountTransactions",
+      "boing_listTokens",
+      "boing_getTokenMetadata",
+      "boing_listDexPools",
+      "boing_listDexTokens",
+      "boing_getDexToken",
+      "boing_getValidators",
+      "boing_governanceListProposals",
+      "boing_simulateTransaction",
+      "boing_clientVersion",
+      "boing_getBlobAccess",
+    ]) {
+      expect(ALLOWED_RPC_METHODS.has(m)).toBe(true);
+    }
+    // Raw blob bytes, submission, and operator writes stay excluded from public proxy.
+    for (const denied of [
+      "boing_getBlob",
+      "boing_submitTransaction",
+      "boing_sendTransaction",
+      "boing_qaPoolVote",
+      "boing_registerDappMetrics",
+    ]) {
+      expect(ALLOWED_RPC_METHODS.has(denied)).toBe(false);
+    }
     const r = validateProxyRequest({ jsonrpc: "2.0", id: 2, method: "boing_verifyAccountProof", params: ["0xab", "0xcd"] });
     expect(r.ok).toBe(true);
   });
 
-  it("allows the fee policy method and defaults params to []", () => {
-    expect(ALLOWED_RPC_METHODS.has("boing_getNetworkFeePolicy")).toBe(true);
+  it("defaults missing params to []", () => {
     const r = validateProxyRequest({ jsonrpc: "2.0", id: 1, method: "boing_getNetworkFeePolicy" });
     expect(r.ok && r.request.params).toEqual([]);
   });
 
-  it("rejects batches, non-objects and wrong jsonrpc versions", () => {
-    for (const bad of [[], [{ jsonrpc: "2.0", method: "boing_health" }], null, "x", 3, { jsonrpc: "1.0", method: "boing_health" }]) {
+  it("rejects non-objects and wrong jsonrpc versions", () => {
+    for (const bad of [[], null, "x", 3, { jsonrpc: "1.0", method: "boing_health" }]) {
       const r = validateProxyRequest(bad);
       expect(r.ok).toBe(false);
       if (!r.ok) expect(r.kind).toBe("invalid");
@@ -60,5 +93,60 @@ describe("validateProxyRequest", () => {
   it("coerces non-integer ids to 0", () => {
     const r = validateProxyRequest({ jsonrpc: "2.0", id: "abc", method: "boing_health" });
     expect(r.ok && r.request.id).toBe(0);
+  });
+});
+
+describe("validateProxyPayload", () => {
+  it("accepts a bounded batch of read-only methods", () => {
+    const r = validateProxyPayload([
+      { jsonrpc: "2.0", id: 1, method: "boing_chainHeight" },
+      { jsonrpc: "2.0", id: 2, method: "boing_getBlockByHeight", params: [10, true, false] },
+    ]);
+    expect(r).toEqual({
+      ok: true,
+      batch: true,
+      items: [
+        { allowed: true, request: { jsonrpc: "2.0", id: 1, method: "boing_chainHeight", params: [] } },
+        { allowed: true, request: { jsonrpc: "2.0", id: 2, method: "boing_getBlockByHeight", params: [10, true, false] } },
+      ],
+    });
+  });
+
+  it("rejects empty batches, oversized batches, and heavy batch methods, while marking disallowed methods per item", () => {
+    expect(validateProxyPayload([])).toMatchObject({ ok: false, kind: "invalid" });
+
+    const tooMany = Array.from({ length: MAX_RPC_BATCH + 1 }, (_, i) => ({
+      jsonrpc: "2.0",
+      id: i + 1,
+      method: "boing_chainHeight",
+    }));
+    expect(validateProxyPayload(tooMany)).toMatchObject({ ok: false, kind: "invalid" });
+
+    expect(
+      validateProxyPayload([
+        { jsonrpc: "2.0", id: 1, method: "boing_chainHeight" },
+        { jsonrpc: "2.0", id: 2, method: "boing_faucetRequest", params: ["0x00"] },
+      ]),
+    ).toMatchObject({ ok: false, kind: "invalid", id: 2 });
+
+    expect(
+      validateProxyPayload([
+        { jsonrpc: "2.0", id: 1, method: "boing_getLogs", params: [{ fromBlock: 0, toBlock: 10 }] },
+      ]),
+    ).toMatchObject({ ok: false, kind: "invalid", id: 1 });
+
+    expect(
+      validateProxyPayload([
+        { jsonrpc: "2.0", id: 4, method: "boing_submitTransaction", params: ["0x00"] },
+        { jsonrpc: "2.0", id: 5, method: "boing_chainHeight" },
+      ]),
+    ).toEqual({
+      ok: true,
+      batch: true,
+      items: [
+        { allowed: false, id: 4, method: "boing_submitTransaction" },
+        { allowed: true, request: { jsonrpc: "2.0", id: 5, method: "boing_chainHeight", params: [] } },
+      ],
+    });
   });
 });

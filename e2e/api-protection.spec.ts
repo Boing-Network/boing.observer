@@ -12,14 +12,47 @@ test.describe("/api/rpc proxy validation", () => {
     expect(res.status()).toBe(400);
   });
 
-  test("rejects invalid JSON and batches", async ({ request }) => {
+  test("rejects invalid JSON, empty batches, oversized batches, and unbatchable faucet calls", async ({ request }) => {
     const bad = await request.post("/api/rpc", { headers: { ...H, "x-forwarded-for": "198.51.100.2" }, data: "{nope" });
     expect(bad.status()).toBe(400);
-    const batch = await request.post("/api/rpc", {
+    const emptyBatch = await request.post("/api/rpc", {
       headers: { ...H, "x-forwarded-for": "198.51.100.2" },
-      data: [{ jsonrpc: "2.0", id: 1, method: "boing_chainHeight", params: [] }],
+      data: [],
     });
-    expect(batch.status()).toBe(400);
+    expect(emptyBatch.status()).toBe(400);
+    const oversizedBatch = await request.post("/api/rpc", {
+      headers: { ...H, "x-forwarded-for": "198.51.100.2" },
+      data: Array.from({ length: 33 }, (_, i) => ({
+        jsonrpc: "2.0",
+        id: i + 1,
+        method: "boing_chainHeight",
+        params: [],
+      })),
+    });
+    expect(oversizedBatch.status()).toBe(400);
+    const faucetInBatch = await request.post("/api/rpc", {
+      headers: { ...H, "x-forwarded-for": "198.51.100.2" },
+      data: [{ jsonrpc: "2.0", id: 1, method: "boing_faucetRequest", params: ["0x" + "00".repeat(32)] }],
+    });
+    expect(faucetInBatch.status()).toBe(400);
+  });
+
+  test("returns -32601 items inside a read batch when a method is disallowed", async ({ request }) => {
+    const res = await request.post("/api/rpc", {
+      headers: { ...H, "x-forwarded-for": "198.51.100.5" },
+      data: [
+        { jsonrpc: "2.0", id: 10, method: "boing_submitTransaction", params: [] },
+        { jsonrpc: "2.0", id: 11, method: "boing_faucetRequest_not_allowed", params: [] },
+      ],
+    });
+    expect(res.status()).toBe(200);
+    const j = (await res.json()) as Array<{ id?: number; error?: { code?: number } }>;
+    expect(Array.isArray(j)).toBe(true);
+    expect(j).toHaveLength(2);
+    expect(j[0]?.id).toBe(10);
+    expect(j[0]?.error?.code).toBe(-32601);
+    expect(j[1]?.id).toBe(11);
+    expect(j[1]?.error?.code).toBe(-32601);
   });
 
   test("returns a JSON-RPC -32601 for methods outside the allow-list", async ({ request }) => {
@@ -55,7 +88,7 @@ test.describe("app-level rate limiting", () => {
     expect(statuses.slice(0, 10).every((s) => s !== 429)).toBe(true);
     expect(statuses[10]).toBe(429);
     expect(last!.headers()["retry-after"]).toMatch(/^\d+$/);
-    const body = await last!.json();
+    const body = (await last!.json()) as { code?: string };
     expect(body.code).toBe("rate_limited");
   });
 

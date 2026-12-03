@@ -9,6 +9,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { BlockTransaction, TransactionReceipt } from "@/lib/rpc-types";
 import { hexForLink, shortenHash, toPrefixedHex64, normalizeHex64 } from "@/lib/rpc-types";
 import { explorerAccountHref, explorerAssetHref, explorerBlockHeightHref, explorerNftItemHref, explorerTxHref } from "@/lib/explorer-href";
+import { readJsonSafe } from "@/lib/safe-json";
 import { tryParseCreatedAccountIdFromDeployReturnData } from "@/lib/deploy-receipt";
 import {
   decodeReferenceNftCalldata,
@@ -76,7 +77,7 @@ function SignedPayloadHeadlineRich({
     const c = compactBoingAt(String(inner[k] ?? "0"), height, network);
     return (
       <span title={`${c.full} BOING`} className={failed ? "text-[var(--text-muted)] line-through" : undefined}>
-        {c.short}
+        {c.full}
       </span>
     );
   };
@@ -159,7 +160,7 @@ function SignedPayloadHeadlineRich({
             <>
               {failed ? ", attempting to send " : ", sending "}
               <span title={`${c.full} BOING`} data-testid="signed-call-value">
-                {c.short} BOING
+                {c.full} BOING
               </span>{" "}
               to contracts
             </>
@@ -332,6 +333,12 @@ function SignedPayloadHeadlineRich({
     case "GovernancePropose":
     case "GovernanceVote":
     case "GovernanceAdvanceCooling":
+    case "ReportLiveness":
+    case "BridgeLockToBase":
+    case "BridgeClaimFromBase":
+    case "ReportEquivocationV2":
+    case "VestingCreate":
+    case "VestingClaim":
       return <>You signed a {payloadKindLabel(kind).toLowerCase()}.</>;
     case "Unknown":
       return null;
@@ -974,9 +981,13 @@ export function TransactionInsight({
       return;
     }
     void fetch(`/api/asset/metadata?hash=${encodeURIComponent(hex)}`)
-      .then(async (res) => (await res.json()) as { found?: boolean; imageUrl?: string | null })
+      .then(async (res) => {
+        if (!res.ok) return null;
+        const parsed = await readJsonSafe<{ found?: boolean; imageUrl?: string | null }>(res);
+        return parsed.ok ? parsed.data : null;
+      })
       .then((json) => {
-        if (!cancelled && json.found && json.imageUrl) setOffchainImage(json.imageUrl);
+        if (!cancelled && json?.found && json.imageUrl) setOffchainImage(json.imageUrl);
       })
       .catch(() => {
         /* ignore */
@@ -1001,11 +1012,15 @@ export function TransactionInsight({
       `/api/asset/profile?network=${encodeURIComponent(network)}&id=${id}&scan=0&nftProbe=1`,
       { headers: { Accept: "application/json" } },
     )
-      .then(async (res) => (await res.json()) as { imageUrl?: string | null; nftSamples?: Array<{ imageUrl?: string | null }> })
+      .then(async (res) => {
+        if (!res.ok) return null;
+        const parsed = await readJsonSafe<{ imageUrl?: string | null; nftSamples?: Array<{ imageUrl?: string | null }> }>(res);
+        return parsed.ok ? parsed.data : null;
+      })
       .then((json) => {
         if (cancelled) return;
-        const fromSamples = json.nftSamples?.find((s) => s.imageUrl)?.imageUrl ?? null;
-        setNftSampleImage(json.imageUrl || fromSamples || null);
+        const fromSamples = json?.nftSamples?.find((s) => s.imageUrl)?.imageUrl ?? null;
+        setNftSampleImage(json?.imageUrl || fromSamples || null);
       })
       .catch(() => {
         if (!cancelled) setNftSampleImage(null);

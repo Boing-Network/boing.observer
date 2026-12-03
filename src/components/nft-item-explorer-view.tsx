@@ -15,6 +15,7 @@ import {
 } from "@/lib/explorer-href";
 import { parseAssetDisplayMetadata } from "@/lib/extract-media-url";
 import { getFriendlyRpcErrorMessage } from "@/lib/rpc-status";
+import { readJsonSafe } from "@/lib/safe-json";
 import {
   isHex64,
   normalizeAddress,
@@ -74,11 +75,19 @@ export function NftItemExplorerView() {
     });
     fetch(`/api/asset/nft?${q.toString()}`, { headers: { Accept: "application/json" } })
       .then(async (res) => {
-        const j = (await res.json()) as {
-          error?: string;
-          found?: boolean;
-        } & Partial<NftItemPayload>;
+        const parsed = await readJsonSafe<
+          {
+            error?: string;
+            found?: boolean;
+          } & Partial<NftItemPayload>
+        >(res);
         if (cancelled) return;
+        if (!parsed.ok) {
+          setItem(null);
+          setError(parsed.error);
+          return;
+        }
+        const j = parsed.data;
         if (!res.ok) {
           setItem(null);
           setError(j.error || `HTTP ${res.status}`);

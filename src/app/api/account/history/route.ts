@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { BoingRpcError, fetchBlocksWithReceiptsForHeightRange, validateHex32 } from "@boing-network/boing-sdk";
+import { BoingRpcError, validateHex32 } from "@boing-network/boing-sdk";
 import {
   ACCOUNT_TX_HISTORY_WINDOWS,
   DEFAULT_ACCOUNT_TX_HISTORY_WINDOW,
@@ -8,7 +8,8 @@ import {
   type AccountTxHistoryScanBlock,
   type IndexedAccountTxRow,
 } from "@/lib/account-tx-history";
-import { createServerBoingClient } from "@/lib/server-boing-client";
+import { fetchBlocksRangeBatched } from "@/lib/batch-blocks";
+import { createServerBoingClient, isFailoverEligibleRpcError } from "@/lib/server-boing-client";
 import { getRpcBaseUrl, getTestnetRpcCandidates, isMainnetConfigured, rpcCall } from "@/lib/rpc-client";
 import { normalizeHex64 } from "@/lib/rpc-types";
 import type { NetworkId } from "@/lib/rpc-types";
@@ -17,6 +18,8 @@ export const maxDuration = 120;
 export const runtime = "nodejs";
 
 const ALLOWED_WINDOWS: readonly number[] = ACCOUNT_TX_HISTORY_WINDOWS;
+/** Bound unbatched/fallback scanning so Workers stay strictly below the 50-subrequest limit. */
+const MAX_SCAN_HTTP_BATCHES = 32;
 
 function parseNetwork(v: string | null): NetworkId | null {
   if (v === "testnet" || v === "mainnet") return v;
@@ -37,7 +40,6 @@ async function fetchIndexedWindow(
   for (let page = 0; page < 16; page += 1) {
     let result: { transactions?: IndexedAccountTxRow[]; next_cursor?: string | null };
     try {
-      // Raw RPC: pinned boing-sdk client may not expose getAccountTransactions yet.
       result = await rpc("boing_getAccountTransactions", [`0x${address64}`, { cursor, limit: 100 }]);
       supported = true;
     } catch {
@@ -71,13 +73,18 @@ function rpcBases(network: NetworkId): string[] {
 }
 
 async function withRpcFailover<T>(network: NetworkId, fn: (rpc: Rpc, baseUrl: string) => Promise<T>): Promise<T> {
+  const bases = rpcBases(network);
   let last: unknown;
-  for (const base of rpcBases(network)) {
+  for (let i = 0; i < bases.length; i += 1) {
+    const base = bases[i]!;
     const rpc: Rpc = (method, params) => rpcCall(network, base, method, params);
     try {
       return await fn(rpc, base);
     } catch (e) {
       last = e;
+      if (!isFailoverEligibleRpcError(e) || i === bases.length - 1) {
+        throw e;
+      }
     }
   }
   throw last instanceof Error ? last : new Error("All RPC candidates failed");
@@ -121,7 +128,8 @@ export async function GET(req: NextRequest) {
 
       if (!preferScan) {
         const indexed = await fetchIndexedWindow(rpc, address64, fromHeight);
-        if (indexed.supported && indexed.items.length > 0) {
+        // Trust indexed responses even when 0 transactions matched; do not fall back to scanning blocks unless source=scan.
+        if (indexed.supported) {
           return NextResponse.json({
             address: address64,
             headHeight: toHeight,
@@ -130,14 +138,17 @@ export async function GET(req: NextRequest) {
             blocksFetched: indexed.pages,
             items: indexed.items,
             source: "indexed" as const,
-            note: "Node-indexed account history (boing_getAccountTransactions) filtered to this block window. Includes calls and transfers that touch this address; deploy-only “created” rows may still require a block scan.",
+            note: "Node-indexed account history (boing_getAccountTransactions) filtered to this block window. Includes calls and transfers that touch this address.",
           });
         }
       }
 
       const client = createServerBoingClient(network, baseUrl);
-      const bundles = await fetchBlocksWithReceiptsForHeightRange(client, fromHeight, toHeight, {
-        maxConcurrent: 8,
+      const bundles = await fetchBlocksRangeBatched(client, fromHeight, toHeight, {
+        includeReceipts: true,
+        includeCode: false,
+        maxConcurrent: 4,
+        maxHttpCalls: MAX_SCAN_HTTP_BATCHES,
         onMissingBlock: "omit",
       });
 
@@ -158,7 +169,7 @@ export async function GET(req: NextRequest) {
         blocksFetched: bundles.length,
         items,
         source: "scan" as const,
-        note: "Bounded scan of committed blocks (not a full chain indexer). Older txs may be missing if they sit outside this window or on a pruned node.",
+        note: "Bounded batched scan of committed blocks (not a full chain indexer). Older txs may be missing if they sit outside this window or on a pruned node.",
       });
     });
   } catch (e) {

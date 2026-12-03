@@ -327,6 +327,8 @@ export function kindBadgeTone(kind: TxPayloadKind): string {
     case "ValidatorRegister":
     case "ValidatorDeregister":
     case "ValidatorUnjail":
+    case "VestingCreate":
+    case "VestingClaim":
       return "border-network-primary/40 bg-network-primary/15 text-network-primary-light";
     case "QaPoolVote":
     case "SubmitSlashAppeal":
@@ -334,12 +336,16 @@ export function kindBadgeTone(kind: TxPayloadKind): string {
     case "ResolveSlashAppealAttested":
     case "ResolveSlashAppealBlsAggregate":
     case "ReportEquivocation":
+    case "ReportEquivocationV2":
+    case "ReportLiveness":
     case "GovernancePropose":
     case "GovernanceVote":
     case "GovernanceAdvanceCooling":
       return "border-emerald-500/40 bg-emerald-500/10 text-emerald-200";
     case "ContractCall":
     case "Batch":
+    case "BridgeLockToBase":
+    case "BridgeClaimFromBase":
       return "border-amber-500/40 bg-amber-500/10 text-amber-200";
     case "ContractDeploy":
     case "ContractDeployWithPurpose":

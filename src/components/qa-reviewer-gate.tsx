@@ -23,6 +23,7 @@ import {
 } from "@/lib/boing-wallet";
 import { isAccountHex, normalizeVoterHex } from "@/lib/qa-reviewer-auth";
 import { BoingRpcCallError } from "@/lib/rpc-error";
+import { readJsonSafe } from "@/lib/safe-json";
 import type { NetworkId } from "@/lib/rpc-types";
 
 const VOTER_KEY = "boing.observer.qa-voter.account";
@@ -86,7 +87,11 @@ export function useQaReviewerSession(): {
   useEffect(() => {
     let cancelled = false;
     void fetch("/api/qa/reviewer-status")
-      .then((r) => r.json() as Promise<VoteStatus>)
+      .then(async (r) => {
+        const parsed = await readJsonSafe<VoteStatus>(r);
+        if (!parsed.ok) throw new Error(parsed.error);
+        return parsed.data;
+      })
       .then((s) => {
         if (!cancelled) {
           setStatus({
@@ -418,12 +423,13 @@ async function submitSignedVoteViaWallet(
         signedTxHex: signed,
       }),
     });
-    const data = (await res.json()) as {
+    const parsed = await readJsonSafe<{
       error?: string;
       code?: number;
       data?: unknown;
       result?: { outcome?: string; mempool?: boolean };
-    };
+    }>(res);
+    const data = parsed.ok ? parsed.data : { error: parsed.error };
     if (!res.ok) {
       throw new BoingRpcCallError(
         data.error || (sendErr instanceof Error ? sendErr.message : `Vote failed (${res.status})`),

@@ -69,8 +69,7 @@ Workers & Pages -> boing-observer -> Domains & Routes.
 
 - Global headers: `security-headers.mjs` (see [HANDOFF.md](../HANDOFF.md)). Changing them requires updating
   `src/lib/security-headers.test.ts`.
-- `/api/rpc` policy is in `src/lib/rpc-proxy-policy.ts` (allow-list, param/id validation, size caps). To expose a new method
-  to the browser, add it to `ALLOWED_RPC_METHODS` and its test.
+- `/api/rpc` policy is in `src/lib/rpc-proxy-policy.ts` (read-only allow-list aligned with upstream `BOING_RPC_SUPPORTED_METHODS`, up to `32` items per read batch while disallowing `boing_faucetRequest` in batches, param/id validation, size caps). Upstream `429` / `-32016` and client `4xx` / protocol errors propagate directly without failing over (`isFailoverEligibleRpcError`). To expose a new method to the browser, add it to `ALLOWED_RPC_METHODS` and its tests.
 - **Rate limiting** (`src/middleware.ts` + `src/lib/rate-limit.ts`), per client IP (`cf-connecting-ip`, then `x-real-ip` / `x-forwarded-for`), fixed one-minute windows:
   `/api/rpc` 240, heavy routes (`account/history`, `account/nfts`, `asset/*`, `tokens/index`, `contract/interface`, `dex/*`, `blob/*`) 60,
   `/api/qa/vote` 10, `/api/csp-report` 20, other `/api/*` 120. Over the limit returns `429` with `Retry-After` and
@@ -127,12 +126,8 @@ Setup notes:
 
 ## Slim blocks, gateway caps, and blob download
 
-- **Public gateway / `/api/rpc`:** both cap JSON responses at **6 MiB**. Oversized tip blocks (full PutBlob / deploy bytecode) used to
-  arrive truncated as HTTP 200 and break `JSON.parse` on the home page; the proxy now rejects incomplete or non-JSON bodies, and
-  explorer pages request **slim** blocks.
-- **Slim fetches:** `boing_getBlockByHeight` / `ByHash` with `include_code=false` (third param; receipts still on when needed). Large
-  byte fields become `{ omitted, size, hash }` stubs. Home recent blocks, block height/hash pages, tx detail, and search use slim mode.
-  Block pages may best-effort restore small ContractCall calldata via a second fetch (`restoreBlockCalldata`).
+- **Public gateway / `/api/rpc`:** both cap JSON responses at **6 MiB** and use `src/lib/safe-json.ts` so plain-text/HTML edge errors (e.g. Cloudflare `error code: 1101`) or truncated bodies never leak raw `SyntaxError` messages to the UI.
+- **Slim fetches & Worker subrequest bounds:** `boing_getBlockByHeight` / `ByHash` with `include_code=false` (third param; receipts still on when needed). Home recent blocks use `rpcBatchCall` (`<= 32` per POST); server routes (`account/history`, `tokens/index`, `asset/profile`) use `src/lib/batch-blocks.ts` (`<= 32` blocks per JSON-RPC batch POST, max 32–34 HTTP calls per invocation, binary-split fallback to isolate oversized blocks) so up to `1024`-block scans fit comfortably inside Cloudflare Workers' subrequest cap. Block/NFT pages selectively hydrate full calldata only when required.
 - **PutBlob raw bytes** stay off the JSON-RPC path. `GET /api/blob/download?network=&id=` streams from Fly-direct
   (`BOING_BLOB_DOWNLOAD_RPC` or `HOSTED_TESTNET_RPC_FALLBACKS[0]` = `boing-testnet-1` only; **`boing-testnet-2` is retired**):
   1. **Phase 34 (primary):** wallet proof headers (`X-Boing-Blob-Downloader` / `Expires` / `Nonce` / `Signature`) for

@@ -38,7 +38,7 @@ type HomeChainDataValue = {
 const HomeChainDataContext = createContext<HomeChainDataValue | null>(null);
 
 export function HomeChainDataProvider({ children }: { children: ReactNode }) {
-  const { network } = useNetwork();
+  const { network, ready } = useNetwork();
   const [tipHeight, setTipHeight] = useState<number | null>(null);
   const [blocks, setBlocks] = useState<Block[]>([]);
   const [loading, setLoading] = useState(true);
@@ -47,6 +47,7 @@ export function HomeChainDataProvider({ children }: { children: ReactNode }) {
 
   const load = useCallback(
     async (isRefresh: boolean) => {
+      if (!ready) return;
       setError(null);
       if (isRefresh) setRefreshing(true);
       try {
@@ -64,15 +65,16 @@ export function HomeChainDataProvider({ children }: { children: ReactNode }) {
         setRefreshing(false);
       }
     },
-    [network]
+    [network, ready]
   );
 
   useEffect(() => {
+    if (!ready) return;
     setLoading(true);
     void load(false);
-  }, [load]);
+  }, [load, ready]);
 
-  useVisibleInterval(() => void load(true), HOME_REFRESH_MS);
+  useVisibleInterval(() => void load(true), ready ? HOME_REFRESH_MS : null);
 
   const hasData = tipHeight != null || blocks.length > 0;
 

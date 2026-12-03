@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getRpcBaseUrl, rpcCall } from "@/lib/rpc-client";
+import { getRpcBaseUrl, isMainnetConfigured, rpcCall } from "@/lib/rpc-client";
+import { readJsonSafe } from "@/lib/safe-json";
 import type { NetworkId } from "@/lib/rpc-types";
 import {
   REF_MT_ADMIN_KEY_HEX,
@@ -51,20 +52,67 @@ function itemIdParam(raw: string | null): bigint | null {
   return n < BigInt(1) << BigInt(64) ? n : null;
 }
 
-function indexerBase(): string | null {
-  const raw = process.env.NFT_OWNER_INDEXER_URL?.trim() || process.env.BOING_NFT_OWNER_INDEXER_URL?.trim() || "";
+function indexerBase(network: NetworkId): string | null {
+  const raw =
+    network === "mainnet"
+      ? process.env.NFT_OWNER_INDEXER_URL_MAINNET?.trim() || ""
+      : process.env.NFT_OWNER_INDEXER_URL?.trim() || process.env.BOING_NFT_OWNER_INDEXER_URL?.trim() || "";
   return raw ? raw.replace(/\/+$/, "") : null;
 }
 
-async function fromIndexer(path: string): Promise<{ ok: boolean; body: Record<string, unknown> | null; error?: string }> {
-  const base = indexerBase();
-  if (!base) return { ok: false, body: null, error: "Items index is not configured (NFT_OWNER_INDEXER_URL)" };
+async function fromIndexer(
+  network: NetworkId,
+  path: string,
+): Promise<{
+  ok: boolean;
+  configured: boolean;
+  status?: number;
+  body: Record<string, unknown> | null;
+  error?: string;
+}> {
+  const base = indexerBase(network);
+  if (!base) {
+    const envName = network === "mainnet" ? "NFT_OWNER_INDEXER_URL_MAINNET" : "NFT_OWNER_INDEXER_URL";
+    return {
+      ok: false,
+      configured: false,
+      body: null,
+      error: `Items index is not configured (${envName})`,
+    };
+  }
   try {
-    const res = await fetch(`${base}${path}`, { headers: { Accept: "application/json" }, cache: "no-store" });
-    const body = (await res.json()) as Record<string, unknown>;
-    return res.ok ? { ok: true, body } : { ok: false, body, error: typeof body.error === "string" ? body.error : `HTTP ${res.status}` };
+    const res = await fetch(`${base}${path}`, {
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+      signal: AbortSignal.timeout(15_000),
+    });
+    const parsed = await readJsonSafe<Record<string, unknown>>(res);
+    if (!parsed.ok) {
+      return {
+        ok: false,
+        configured: true,
+        status: res.status || 502,
+        body: null,
+        error: parsed.error,
+      };
+    }
+    const body = parsed.data;
+    return res.ok
+      ? { ok: true, configured: true, status: res.status, body }
+      : {
+          ok: false,
+          configured: true,
+          status: res.status,
+          body,
+          error: typeof body.error === "string" ? body.error : `HTTP ${res.status}`,
+        };
   } catch (e) {
-    return { ok: false, body: null, error: e instanceof Error ? e.message : "Index unreachable" };
+    return {
+      ok: false,
+      configured: true,
+      body: null,
+      error: e instanceof Error ? e.message : "Index unreachable",
+    };
   }
 }
 
@@ -73,14 +121,22 @@ export async function GET(req: NextRequest) {
   const network = sp.get("network") === "mainnet" ? "mainnet" : sp.get("network") === "testnet" ? "testnet" : null;
   if (!network) return json({ error: "Invalid or missing network (testnet | mainnet)" }, 400);
   const net = network as NetworkId;
-  const base = getRpcBaseUrl(net);
-  const storage = (contract: string, key: string) =>
-    rpcCall<unknown>(net, base, "boing_getContractStorage", [`0x${contract}`, `0x${key}`]);
 
   const owner = hex64(sp.get("owner"));
   if (owner) {
-    const r = await fromIndexer(`/v1/items/by-owner?owner=0x${owner}&limit=100`);
-    if (!r.ok) return json({ owner, items: [], error: r.error, network }, r.body ? 502 : 503);
+    const r = await fromIndexer(net, `/v1/items/by-owner?owner=0x${owner}&limit=100`);
+    if (!r.ok) {
+      return json(
+        {
+          owner,
+          items: [],
+          configured: r.configured,
+          error: r.error,
+          network,
+        },
+        r.configured ? 502 : 503,
+      );
+    }
     return json({ ...r.body, network, source: "nft-owner-indexer" });
   }
 
@@ -89,7 +145,15 @@ export async function GET(req: NextRequest) {
   if (!contract || itemId == null) {
     return json({ error: "Pass owner=, or contract= (32-byte hex) and itemId= (u64 decimal)" }, 400);
   }
+  if (net === "mainnet" && !isMainnetConfigured()) {
+    return json({ error: "Mainnet RPC is not configured." }, 400);
+  }
+
   try {
+    const base = getRpcBaseUrl(net);
+    const storage = (c: string, key: string) =>
+      rpcCall<unknown>(net, base, "boing_getContractStorage", [`0x${c}`, `0x${key}`]);
+
     const code = await rpcCall<unknown>(net, base, "boing_getContractCode", [`0x${contract}`]);
     const isReference = isReferenceMultiTokenBytecode(contractCodeHexFromRpc(code));
     if (!isReference) {
@@ -102,7 +166,7 @@ export async function GET(req: NextRequest) {
       storage(contract, REF_MT_ADMIN_KEY_HEX),
       account ? storage(contract, multiTokenBalanceStorageKey(account, itemId)) : Promise.resolve(null),
     ]);
-    const holders = await fromIndexer(`/v1/items/holders?contract=0x${contract}&itemId=${itemId}&limit=50`);
+    const holders = await fromIndexer(net, `/v1/items/holders?contract=0x${contract}&itemId=${itemId}&limit=50`);
     return json({
       network,
       contract,

@@ -6,6 +6,7 @@ import { useNetwork } from "@/context/network-context";
 import { explorerAssetHref, explorerBlockHeightHref } from "@/lib/explorer-href";
 import { formatAssetDisplayLabel, parseAssetDisplayMetadata } from "@/lib/extract-media-url";
 import { shortenHash, normalizeHex64 } from "@/lib/rpc-types";
+import { readJsonSafe } from "@/lib/safe-json";
 import { formatTokenDecimals } from "@/lib/format-amount";
 import { AssetMediaThumb } from "@/components/asset-media-thumb";
 
@@ -95,10 +96,16 @@ export function DexTokensPanel() {
       if (showDiagnostics && diagnosticsAllowed) qs.set("diagnostics", "1");
 
       const res = await fetch(`/api/dex/tokens-page?${qs.toString()}`, { headers: { Accept: "application/json" } });
-      const json = (await res.json()) as
+      const parsed = await readJsonSafe<
         | ({ error?: string } & Partial<TokensOk & TokensUnsupported>)
         | TokensUnsupported
-        | TokensOk;
+        | TokensOk
+      >(res);
+      if (!parsed.ok) {
+        setError(parsed.error);
+        return;
+      }
+      const json = parsed.data;
 
       if (!res.ok) {
         setError((json as { error?: string }).error || `HTTP ${res.status}`);
@@ -132,8 +139,8 @@ export function DexTokensPanel() {
     (async () => {
       try {
         const cap = await fetch("/api/dex/capabilities");
-        const cj = (await cap.json()) as { diagnosticsAllowed?: boolean };
-        if (!cancelled) setDiagnosticsAllowed(Boolean(cj.diagnosticsAllowed));
+        const parsed = await readJsonSafe<{ diagnosticsAllowed?: boolean }>(cap);
+        if (!cancelled) setDiagnosticsAllowed(Boolean(parsed.ok && parsed.data.diagnosticsAllowed));
       } catch {
         if (!cancelled) setDiagnosticsAllowed(false);
       }
@@ -167,13 +174,15 @@ export function DexTokensPanel() {
           { headers: { Accept: "application/json" } },
         );
         if (!res.ok || cancelled) return;
-        const json = (await res.json()) as {
+        const parsed = await readJsonSafe<{
           entries?: Array<{
             address?: string;
             imageUrl?: string | null;
             descriptionHash?: string | null;
           }>;
-        };
+        }>(res);
+        if (!parsed.ok || cancelled) return;
+        const json = parsed.data;
         const next: Record<string, TokenIconHint> = {};
         for (const e of json.entries ?? []) {
           const key = addressKey(String(e.address || ""));
@@ -212,11 +221,14 @@ export function DexTokensPanel() {
         const hash = iconHints[key]?.descriptionHash;
         if (!hash) return null;
         const res = await fetch(`/api/asset/metadata?hash=${encodeURIComponent(hash)}`);
-        const json = (await res.json()) as {
+        if (!res.ok) return null;
+        const parsed = await readJsonSafe<{
           found?: boolean;
           imageUrl?: string | null;
           description?: string | null;
-        };
+        }>(res);
+        if (!parsed.ok) return null;
+        const json = parsed.data;
         if (json.found && (json.imageUrl || json.description)) {
           return [
             key,

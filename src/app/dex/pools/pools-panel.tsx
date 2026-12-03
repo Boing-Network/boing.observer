@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useNetwork } from "@/context/network-context";
 import { explorerAssetHref } from "@/lib/explorer-href";
 import { shortenHash, normalizeHex64 } from "@/lib/rpc-types";
+import { readJsonSafe } from "@/lib/safe-json";
 import { NATIVE_DEX_DIRECTORY_R2_HANDOFF_DOC_URL, QA_RPC_TWO_SURFACES_DOC_URL } from "@/lib/constants";
 import { DexRpcPoolsSection } from "./dex-rpc-pools-section";
 
@@ -44,7 +45,13 @@ export function PoolsPanel() {
         method: "GET",
         headers: { Accept: "application/json" },
       });
-      const json = (await res.json()) as { error?: string } & Partial<SnapshotResponse>;
+      const parsed = await readJsonSafe<{ error?: string } & Partial<SnapshotResponse>>(res);
+      if (!parsed.ok) {
+        setData(null);
+        setError(parsed.error);
+        return;
+      }
+      const json = parsed.data;
       if (!res.ok) {
         setData(null);
         setError(json.error || `HTTP ${res.status}`);

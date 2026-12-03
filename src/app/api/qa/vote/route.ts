@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { HOSTED_TESTNET_RPC_FALLBACKS, getRpcBaseUrl, isMainnetConfigured } from "@/lib/rpc-client";
+import { readJsonSafe } from "@/lib/safe-json";
 import {
   isAccountHex,
   normalizeSignedTxHex,
@@ -117,15 +118,14 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: message }, { status: 502 });
   }
 
-  let data: {
+  const parsed = await readJsonSafe<{
     result?: { outcome?: string; mempool?: boolean; duplicate?: boolean; error?: string };
     error?: { code?: number; message?: string; data?: unknown };
-  };
-  try {
-    data = (await upstreamRes.json()) as typeof data;
-  } catch {
-    return NextResponse.json({ error: `Vote RPC HTTP ${upstreamRes.status}` }, { status: 502 });
+  }>(upstreamRes);
+  if (!parsed.ok) {
+    return NextResponse.json({ error: parsed.error || `Vote RPC HTTP ${upstreamRes.status}` }, { status: 502 });
   }
+  const data = parsed.data;
 
   if (data.error) {
     return NextResponse.json(

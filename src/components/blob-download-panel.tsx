@@ -22,6 +22,7 @@ import {
   walletRequestAccounts,
   walletSignMessage,
 } from "@/lib/boing-wallet";
+import { readJsonSafe } from "@/lib/safe-json";
 import { toPrefixedHex64, type NetworkId } from "@/lib/rpc-types";
 import { CopyButton } from "@/components/copy-button";
 
@@ -73,11 +74,16 @@ export function BlobDownloadPanel({
         setAccess({ publisher: null, grantees: [], epoch: 0, loading: false });
         return;
       }
-      const j = (await res.json()) as {
+      const parsed = await readJsonSafe<{
         publisher?: string | null;
         grantees?: string[];
         epoch?: number;
-      };
+      }>(res);
+      if (!parsed.ok) {
+        setAccess({ publisher: null, grantees: [], epoch: 0, loading: false });
+        return;
+      }
+      const j = parsed.data;
       setAccess({
         publisher: typeof j.publisher === "string" ? j.publisher.toLowerCase() : null,
         grantees: Array.isArray(j.grantees)
@@ -151,12 +157,10 @@ export function BlobDownloadPanel({
       const res = await fetch(url, { method: "GET", headers: proofHeaders });
       if (!res.ok) {
         let message = `Download failed (HTTP ${res.status})`;
-        try {
-          const j = (await res.json()) as { error?: string; hint?: string };
-          if (j.error) message = j.error;
-          if (j.hint) message = `${message} — ${j.hint}`;
-        } catch {
-          /* ignore */
+        const parsedErr = await readJsonSafe<{ error?: string; hint?: string }>(res);
+        if (parsedErr.ok) {
+          if (parsedErr.data.error) message = parsedErr.data.error;
+          if (parsedErr.data.hint) message = `${message} — ${parsedErr.data.hint}`;
         }
         setError(message);
         return;
@@ -191,12 +195,10 @@ export function BlobDownloadPanel({
       });
       if (!res.ok) {
         let message = `Download failed (HTTP ${res.status})`;
-        try {
-          const j = (await res.json()) as { error?: string; hint?: string };
-          if (j.error) message = j.error;
-          if (j.hint) message = `${message} — ${j.hint}`;
-        } catch {
-          /* ignore */
+        const parsedErr = await readJsonSafe<{ error?: string; hint?: string }>(res);
+        if (parsedErr.ok) {
+          if (parsedErr.data.error) message = parsedErr.data.error;
+          if (parsedErr.data.hint) message = `${message} — ${parsedErr.data.hint}`;
         }
         setError(message);
         return;

@@ -76,7 +76,7 @@ const RPC_QA_ERRORS: { code: string; summary: string }[] = [
 ];
 
 export function QaTransparencyDashboard() {
-  const { network } = useNetwork();
+  const { network, ready } = useNetwork();
   const [config, setConfig] = useState<QaPoolConfigResult | null>(null);
   const [items, setItems] = useState<QaPoolItemSummary[]>([]);
   const [registry, setRegistry] = useState<QaRegistryResult | null>(null);
@@ -88,6 +88,7 @@ export function QaTransparencyDashboard() {
   const { session, signIn, signOut, connectWallet, switchWalletChain } = useQaReviewerSession();
 
   const load = useCallback(async () => {
+    if (!ready) return;
     setError(null);
     setRegistryError(null);
     try {
@@ -130,14 +131,17 @@ export function QaTransparencyDashboard() {
     } finally {
       setLoading(false);
     }
-  }, [network]);
+  }, [network, ready]);
 
   useEffect(() => {
+    if (!ready) return;
     setLoading(true);
     void load();
-  }, [load]);
+  }, [load, ready]);
 
-  useVisibleInterval(() => void load(), autoRefresh ? 45_000 : null);
+  useVisibleInterval(() => void load(), ready && autoRefresh ? 45_000 : null);
+
+  const openPublicVoting = Boolean(config?.dev_open_voting || config?.public_membership);
 
   return (
     <div className="space-y-10">
@@ -160,8 +164,13 @@ export function QaTransparencyDashboard() {
         </div>
         <p className="mt-3 max-w-2xl text-[var(--text-secondary)] leading-relaxed">{BRAND.qualityGateSummary}</p>
         <p className="mt-2 max-w-2xl text-[var(--text-secondary)] leading-relaxed">
-          {BRAND.transparentDefault} {BRAND.outcomesVisible} This page is the live registry, pool, and queue from public
-          RPC. Anyone can Allow or Reject an Unsure deployment in the vote below.
+          {BRAND.transparentDefault} {BRAND.outcomesVisible} This page shows the live registry, pool configuration, and
+          queue from public RPC.{" "}
+          {!config
+            ? "Current voting eligibility is read from the live pool config below."
+            : openPublicVoting
+              ? "Open voting is enabled on this network — any account with a 32-byte key can Allow or Reject an Unsure deployment below."
+              : `Voting is currently restricted to governance pool administrators (${config.administrator_count} admin${config.administrator_count === 1 ? "" : "s"}); non-admin votes return -32053.`}
         </p>
         <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[var(--text-muted)]">{BRAND.reduceMalicious}</p>
         <p className="mt-2 text-sm text-[var(--text-muted)]">
@@ -375,9 +384,13 @@ export function QaTransparencyDashboard() {
                 hint="Count only; addresses are not listed on RPC."
               />
               <ConfigStat
-                label="Dev open voting"
-                value={config.dev_open_voting ? "On" : "Off"}
-                hint="When on, the node accepts votes from any account. When off, only governance admins count."
+                label="Open voting / membership"
+                value={openPublicVoting ? "On" : "Admin-only"}
+                hint={
+                  config.public_membership !== undefined
+                    ? `dev_open_voting=${config.dev_open_voting ? "on" : "off"}, public_membership=${config.public_membership ? "on" : "off"}.`
+                    : "When on, the node accepts votes from any account. When off, only governance admins count."
+                }
               />
             </dl>
           </div>
@@ -386,7 +399,7 @@ export function QaTransparencyDashboard() {
 
       <section aria-labelledby="qa-gate-heading">
         <h2 id="qa-gate-heading" className="mb-2 font-display text-xl font-semibold text-[var(--text-primary)]">
-          Public vote
+          {openPublicVoting ? "Public vote" : "Governance pool vote"}
         </h2>
         <p className="mb-4 max-w-3xl text-sm text-[var(--text-muted)]">
           Automated checks already Allow or Reject clear cases. Items here are{" "}
@@ -404,15 +417,15 @@ export function QaTransparencyDashboard() {
           </a>
           .
         </p>
-        {config && !config.dev_open_voting ? (
+        {config && !openPublicVoting ? (
           <div className="mb-4 rounded-lg border border-amber-500/40 bg-amber-950/20 p-4 text-sm text-amber-100">
-            Anyone can vote from this page, but the node still reports{" "}
-            <strong className="text-amber-200">Dev open voting: Off</strong>
+            Voting is currently restricted to governance pool administrators:{" "}
+            <strong className="text-amber-200">Dev open voting is Off</strong>
             {config.administrator_count > 0
               ? ` (${config.administrator_count} governance admin${config.administrator_count === 1 ? "" : "s"}).`
               : "."}{" "}
-            Non-admin votes will fail with <code className="rounded bg-white/10 px-1">-32053</code> until
-            the validator enables public membership.
+            Non-admin votes are rejected by the node with{" "}
+            <code className="rounded bg-white/10 px-1">-32053</code> until open voting or public membership is enabled.
           </div>
         ) : null}
         <div className="mb-6">

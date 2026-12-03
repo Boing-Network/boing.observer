@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getRpcBaseUrl, isMainnetConfigured } from "@/lib/rpc-client";
+import { readJsonSafe } from "@/lib/safe-json";
 import { normalizeHex64 } from "@/lib/rpc-types";
 import type { NetworkId } from "@/lib/rpc-types";
 
@@ -36,7 +37,7 @@ export async function GET(req: NextRequest) {
       }),
       signal: AbortSignal.timeout(20_000),
     });
-    const json = (await res.json()) as {
+    const parsed = await readJsonSafe<{
       result?: {
         publisher?: string;
         grantees?: string[];
@@ -44,7 +45,14 @@ export async function GET(req: NextRequest) {
         aclActive?: boolean;
       } | null;
       error?: { message?: string };
-    };
+    }>(res);
+    if (!parsed.ok) {
+      return NextResponse.json(
+        { error: parsed.error, publisher: null, grantees: [] },
+        { status: 502 },
+      );
+    }
+    const json = parsed.data;
     if (json.error) {
       return NextResponse.json(
         { error: json.error.message || "boing_getBlobAccess failed", publisher: null, grantees: [] },

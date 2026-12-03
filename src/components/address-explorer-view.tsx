@@ -24,6 +24,7 @@ import { AssetMetadataSection, type ExplorerAssetProfilePayload } from "@/compon
 import { LinkedCompanionsSection } from "@/components/linked-companions-section";
 import { formatAssetDisplayLabel, parseAssetDisplayMetadata } from "@/lib/extract-media-url";
 import { formatAssetKindLabel } from "@/lib/asset-kind-label";
+import { readJsonSafe } from "@/lib/safe-json";
 import { ADDRESS_FORMAT_ALIGNMENT_URL, NETWORK_FAUCET_URL } from "@/lib/constants";
 
 /**
@@ -121,8 +122,14 @@ export function AddressExplorerView({ variant }: { variant: "account" | "asset" 
       },
     )
       .then(async (res) => {
-        const j = (await res.json()) as { error?: string } & Partial<ExplorerAssetProfilePayload>;
+        const parsed = await readJsonSafe<{ error?: string } & Partial<ExplorerAssetProfilePayload>>(res);
         if (cancelled) return;
+        if (!parsed.ok) {
+          setAssetProfile(null);
+          setProfileError(parsed.error);
+          return;
+        }
+        const j = parsed.data;
         if (!res.ok) {
           setAssetProfile(null);
           setProfileError(j.error || `HTTP ${res.status}`);
@@ -382,7 +389,7 @@ export function AddressExplorerView({ variant }: { variant: "account" | "asset" 
                 </div>
                 {pendingUnbond != null && pendingUnbond > BigInt(0) ? (
                   <div className="flex flex-wrap gap-x-2" data-testid="account-pending-unbond">
-                    <dt className="text-[var(--text-muted)]">Unbonding</dt>
+                    <dt className="text-[var(--text-muted)]">Unbonding balance</dt>
                     <dd className="font-mono text-[var(--text-secondary)]">
                       {formatBoingBase(pendingUnbond)} BOING
                       {account.unbond_unlock_height
@@ -405,7 +412,13 @@ export function AddressExplorerView({ variant }: { variant: "account" | "asset" 
                 </p>
               )}
             </div>
-            <AccountBalanceMix balance={account.balance} stake={account.stake} decimals={account.decimals ?? 0} />
+            <AccountBalanceMix
+              balance={account.balance}
+              stake={account.stake}
+              pendingUnbond={account.pending_unbond}
+              unbondUnlockHeight={account.unbond_unlock_height}
+              decimals={account.decimals ?? 0}
+            />
           </div>
           <AccountContractHints
             network={network}

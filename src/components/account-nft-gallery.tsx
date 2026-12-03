@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { explorerNftItemHref } from "@/lib/explorer-href";
+import { readJsonSafe } from "@/lib/safe-json";
 import type { NetworkId } from "@/lib/rpc-types";
 import { shortenHash } from "@/lib/rpc-types";
 import { AssetMediaThumb } from "@/components/asset-media-thumb";
@@ -56,7 +57,12 @@ export function AccountNftGallery({ address64, network }: { address64: string; n
         u.searchParams.set("limit", String(PAGE_LIMIT));
         if (nextCursor) u.searchParams.set("cursor", nextCursor);
         const res = await fetch(u.toString(), { headers: { Accept: "application/json" } });
-        const json = (await res.json()) as ByOwnerResponse & { error?: string; hint?: string };
+        const parsed = await readJsonSafe<ByOwnerResponse & { error?: string; hint?: string }>(res);
+        if (!parsed.ok) {
+          setState({ status: "error", message: parsed.error });
+          return;
+        }
+        const json = parsed.data;
         if (res.status === 503) {
           setState({ status: "not_configured", hint: json.hint });
           return;

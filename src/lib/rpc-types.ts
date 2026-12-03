@@ -83,6 +83,12 @@ export type TxPayloadKind =
   | "GovernancePropose"
   | "GovernanceVote"
   | "GovernanceAdvanceCooling"
+  | "ReportLiveness"
+  | "BridgeLockToBase"
+  | "BridgeClaimFromBase"
+  | "ReportEquivocationV2"
+  | "VestingCreate"
+  | "VestingClaim"
   | "Unknown";
 
 /** Execution outcome when blocks are fetched with `include_receipts: true`. */
@@ -249,6 +255,7 @@ export interface QaPoolConfigResult {
   reject_threshold_fraction: number;
   default_on_expiry: "reject" | "allow";
   dev_open_voting: boolean;
+  public_membership?: boolean;
   administrator_count: number;
   accepts_new_pending: boolean;
   pending_count: number;

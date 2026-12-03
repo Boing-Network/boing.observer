@@ -1,4 +1,5 @@
 import type { TxContextResponse } from "@/app/api/tx/context/route";
+import { readJsonSafe } from "@/lib/safe-json";
 
 const inflight = new Map<string, Promise<TxContextResponse | null>>();
 
@@ -14,7 +15,11 @@ export function fetchTxContext(network: string, contract: string, ids: string[])
   if (hit) return hit;
   const qs = new URLSearchParams({ network, contract, ids: sorted.join(",") });
   const p = fetch(`/api/tx/context?${qs.toString()}`, { headers: { Accept: "application/json" } })
-    .then(async (res) => (res.ok ? ((await res.json()) as TxContextResponse) : null))
+    .then(async (res) => {
+      if (!res.ok) return null;
+      const parsed = await readJsonSafe<TxContextResponse>(res);
+      return parsed.ok ? parsed.data : null;
+    })
     .catch(() => null)
     .then((v) => {
       if (v === null) setTimeout(() => inflight.delete(key), 15_000); // retry later, not in a tight loop

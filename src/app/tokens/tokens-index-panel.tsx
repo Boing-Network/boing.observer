@@ -7,6 +7,7 @@ import { ExplorerHexLink } from "@/components/explorer-hex-link";
 import { explorerAssetHref, explorerBlockHeightHref, explorerTxHref } from "@/lib/explorer-href";
 import { formatAssetDisplayLabel, parseAssetDisplayMetadata } from "@/lib/extract-media-url";
 import { formatAssetKindLabel, formatPurposeLabel } from "@/lib/asset-kind-label";
+import { readJsonSafe } from "@/lib/safe-json";
 import { shortenHash } from "@/lib/rpc-types";
 import type { TokenIndexCacheMeta, TokenIndexJsonEntry, TokenIndexResult } from "@/lib/token-index/types";
 import { AssetMediaThumb } from "@/components/asset-media-thumb";
@@ -24,11 +25,11 @@ function tokenVisual(
   };
 }
 
-const WINDOW_OPTIONS = [256, 512, 1024, 2048] as const;
+const WINDOW_OPTIONS = [128, 256, 512, 1024] as const;
 
 export function TokensIndexPanel() {
   const { network } = useNetwork();
-  const [windowBlocks, setWindowBlocks] = useState<number>(1024);
+  const [windowBlocks, setWindowBlocks] = useState<number>(512);
   const [data, setData] = useState<(TokenIndexResult & { note?: string; cacheMeta?: TokenIndexCacheMeta }) | null>(
     null,
   );
@@ -46,11 +47,18 @@ export function TokensIndexPanel() {
       u.searchParams.set("window", String(windowBlocks));
       if (opts?.refresh) u.searchParams.set("refresh", "1");
       const res = await fetch(u.toString());
-      const json = (await res.json()) as TokenIndexResult & {
-        note?: string;
-        cacheMeta?: TokenIndexCacheMeta;
-        error?: string;
-      };
+      const parsed = await readJsonSafe<
+        TokenIndexResult & {
+          note?: string;
+          cacheMeta?: TokenIndexCacheMeta;
+          error?: string;
+        }
+      >(res);
+      if (!parsed.ok) {
+        setError(parsed.error);
+        return;
+      }
+      const json = parsed.data;
       if (!res.ok) {
         setError(json.error ?? `HTTP ${res.status}`);
         return;
@@ -110,11 +118,14 @@ export function TokensIndexPanel() {
     void Promise.all(
       missing.slice(0, 24).map(async (row) => {
         const res = await fetch(`/api/asset/metadata?hash=${encodeURIComponent(row.descriptionHash!)}`);
-        const json = (await res.json()) as {
+        if (!res.ok) return null;
+        const parsed = await readJsonSafe<{
           found?: boolean;
           imageUrl?: string | null;
           description?: string | null;
-        };
+        }>(res);
+        if (!parsed.ok) return null;
+        const json = parsed.data;
         if (json.found && (json.imageUrl || json.description)) {
           return [row.address, { imageUrl: json.imageUrl ?? undefined, description: json.description ?? undefined }] as const;
         }

@@ -2,7 +2,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import fixture from "./__fixtures__/testnet-swap-blocks-1334-1335.json";
 
 const rpcCall = vi.fn();
-vi.mock("./rpc-client", () => ({ rpcCall: (...a: unknown[]) => rpcCall(...a), getRpcBaseUrl: () => "http://rpc.test" }));
+vi.mock("./rpc-client", () => ({
+  rpcCall: (...a: unknown[]) => rpcCall(...a),
+  rpcBatchCall: vi.fn(async () => []),
+  getRpcBaseUrl: () => "http://rpc.test",
+}));
 
 import { restoreBlockCalldata } from "./rpc-methods";
 import type { Block } from "./rpc-types";

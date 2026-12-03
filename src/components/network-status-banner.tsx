@@ -10,23 +10,25 @@ import { QA_RPC_TWO_SURFACES_DOC_URL } from "@/lib/constants";
 const CHECK_INTERVAL_MS = 30_000;
 
 export function NetworkStatusBanner() {
-  const { network } = useNetwork();
+  const { network, ready } = useNetwork();
   const [unreachable, setUnreachable] = useState<boolean | null>(null);
 
   const check = useCallback(async () => {
+    if (!ready) return;
     try {
       await fetchChainHeight(network);
       setUnreachable(false);
     } catch (e) {
       setUnreachable(isRpcUnreachableError(e));
     }
-  }, [network]);
+  }, [network, ready]);
 
   useEffect(() => {
+    if (!ready) return;
     void check();
-  }, [check]);
+  }, [check, ready]);
 
-  useVisibleInterval(() => void check(), CHECK_INTERVAL_MS);
+  useVisibleInterval(() => void check(), ready ? CHECK_INTERVAL_MS : null);
 
   if (unreachable !== true) return null;
 
@@ -36,8 +38,8 @@ export function NetworkStatusBanner() {
       aria-live="polite"
       className="border-b border-amber-500/40 bg-amber-950/30 px-3 py-3 text-center text-xs text-amber-200 sm:px-4 sm:text-sm"
     >
-      <strong>RPC unreachable.</strong> The chain may be down or the browser blocked the request (e.g. CORS). This app
-      uses the configured public RPC URL, not your local node — see{" "}
+      <strong>RPC unreachable.</strong> The chain may be down or the configured public RPC endpoint may be temporarily
+      unreachable. This app uses the configured public RPC URL, not your local node — see{" "}
       <a
         href={QA_RPC_TWO_SURFACES_DOC_URL}
         target="_blank"

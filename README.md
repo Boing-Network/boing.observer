@@ -55,7 +55,7 @@ Network selector: **Testnet** by default. **Mainnet** only appears as live when 
 
 - **Next.js 15** (App Router), React 18, TypeScript
 - **Tailwind CSS** with Boing design tokens (Comfortaa, deep navy, electric blue accent)
-- **RPC** — Browser: same-origin `POST /api/rpc`. Server routes: direct HTTP. DEX tooling uses **`@boing-network/boing-sdk@^0.5.41`** from npm
+- **RPC** — Browser: same-origin `POST /api/rpc`. Server routes: direct HTTP. Protocol & DEX tooling uses **`@boing-network/boing-sdk@^0.7.0`** from npm
 - **Cloudflare** — OpenNext adapter → Workers; custom domain **boing.observer**
 
 ## 🚀 Setup
@@ -114,9 +114,9 @@ and sends an enforcing, nonce-based Content-Security-Policy (the root layout is 
 
 ### RPC retries and “Method not found”
 
-- Browser calls **`POST /api/rpc`**. Client retries **once** on network errors, HTTP 429, and 5xx. The proxy fails over to Fly origins on **403, 502-504, 521-526, 530** and Cloudflare challenge pages.
-- The proxy only forwards an allow-list of methods (`src/lib/rpc-proxy-policy.ts`), rejects batches, requires `params` to be an array of at most 8 items, and caps request bodies at 1 MiB and responses at 6 MiB (aligned with the public RPC gateway). Incomplete or non-JSON upstream bodies are not forwarded. Other methods get JSON-RPC `-32601`.
-- **Slim block fetches:** home, block, tx, and search call `boing_getBlockByHeight` / `ByHash` with `include_code=false` so PutBlob/deploy bytes stay `{ omitted, size, hash }` stubs under the 6 MiB cap. Small ContractCall calldata may be restored best-effort afterward.
+- Browser calls **`POST /api/rpc`**. Client retries once on transient network errors, HTTP 429 (honoring capped `Retry-After` backoff), and 5xx. The proxy fails over to Fly origins only on transport/gateway failures (**403, 502-504, 521-526, 530**, Cloudflare challenge pages, or upstream `-32000` errors) and never rotates on **429**, client 4xx errors, or JSON-RPC `-32601` / protocol rejections.
+- The proxy only forwards an allow-list of read methods plus `boing_faucetRequest` (`src/lib/rpc-proxy-policy.ts`), allows **read-only JSON-RPC batch arrays of 1–32 items** (with per-item edge caching; `boing_faucetRequest` is rejected in batches), requires `params` to be an array of at most 8 items, and caps request bodies at 1 MiB and responses at 6 MiB (aligned with the public RPC gateway). Incomplete, HTML, or Cloudflare plain-text `error code` upstream bodies are rejected cleanly before parsing. Disallowed methods get JSON-RPC `-32601`.
+- **Slim block fetches & bounded Worker scans:** home, block, tx, and server routes fetch `boing_getBlockByHeight` / `ByHash` with `include_code=false` (batched up to 32 per HTTP POST via `src/lib/batch-blocks.ts` with binary-split fallback) so PutBlob/deploy bytes stay `{ omitted, size, hash }` stubs under the 6 MiB cap and Worker subrequest limits. Deploy addresses (including CREATE2) derive directly from omitted bytecode `BLAKE3` hashes, and small ContractCall calldata is restored best-effort afterward.
 - **PutBlob bytes** are not on the JSON-RPC proxy. `GET /api/blob/download` streams from Fly-direct: Phase 34 wallet proof (publisher / grant) first; operator / `BOING_BLOB_DOWNLOAD_TOKENS` as override. ACL metadata: `GET /api/blob/access` → `boing_getBlobAccess`.
 - Global security headers (nosniff, `X-Frame-Options: DENY`, HSTS, Permissions-Policy, baseline CSP) come from `security-headers.mjs`.
 - There is **no** automatic failover on **`Method not found`**. `/qa` still shows **canonical QA JSON and doc links** when `boing_getQaRegistry` fails. See [THREE-CODEBASE-ALIGNMENT.md §2.1](https://github.com/Boing-Network/boing.network/blob/main/docs/THREE-CODEBASE-ALIGNMENT.md#21-qa-registry-rpc-boing_getqaregistry--two-different-surfaces).

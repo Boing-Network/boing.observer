@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useNetwork } from "@/context/network-context";
 import { explorerAssetHref } from "@/lib/explorer-href";
 import { shortenHash, normalizeHex64 } from "@/lib/rpc-types";
+import { readJsonSafe } from "@/lib/safe-json";
 import { formatTokenDecimals } from "@/lib/format-amount";
 
 type DexPoolRow = {
@@ -71,10 +72,16 @@ export function DexRpcPoolsSection() {
       if (showDiagnostics && diagnosticsAllowed) qs.set("diagnostics", "1");
 
       const res = await fetch(`/api/dex/pools-page?${qs.toString()}`, { headers: { Accept: "application/json" } });
-      const json = (await res.json()) as
+      const parsed = await readJsonSafe<
         | ({ error?: string } & Partial<PoolsOk & PoolsUnsupported>)
         | PoolsUnsupported
-        | PoolsOk;
+        | PoolsOk
+      >(res);
+      if (!parsed.ok) {
+        setError(parsed.error);
+        return;
+      }
+      const json = parsed.data;
 
       if (!res.ok) {
         setError((json as { error?: string }).error || `HTTP ${res.status}`);
@@ -108,8 +115,8 @@ export function DexRpcPoolsSection() {
     (async () => {
       try {
         const cap = await fetch("/api/dex/capabilities");
-        const cj = (await cap.json()) as { diagnosticsAllowed?: boolean };
-        if (!cancelled) setDiagnosticsAllowed(Boolean(cj.diagnosticsAllowed));
+        const parsed = await readJsonSafe<{ diagnosticsAllowed?: boolean }>(cap);
+        if (!cancelled) setDiagnosticsAllowed(Boolean(parsed.ok && parsed.data.diagnosticsAllowed));
       } catch {
         if (!cancelled) setDiagnosticsAllowed(false);
       }

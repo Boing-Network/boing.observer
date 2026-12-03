@@ -250,10 +250,10 @@ export function NetworkEconomyInsights() {
                       borderRadius: 8,
                     }}
                     labelStyle={{ color: "var(--text-primary)" }}
-                    formatter={(value: number | undefined) => [
-                      `${(value ?? 0).toLocaleString()} block${(value ?? 0) === 1 ? "" : "s"}`,
-                      "Produced",
-                    ]}
+                    formatter={(value) => {
+                      const n = typeof value === "number" ? value : Number(value ?? 0);
+                      return [`${n.toLocaleString()} block${n === 1 ? "" : "s"}`, "Produced"];
+                    }}
                   />
                   <Bar dataKey="count" fill="var(--network-cyan)" radius={[0, 2, 2, 0]} isAnimationActive={false} />
                 </BarChart>
@@ -297,10 +297,10 @@ export function NetworkEconomyInsights() {
                       borderRadius: 8,
                     }}
                     labelStyle={{ color: "var(--text-primary)" }}
-                    formatter={(_value: number | undefined, name: string | undefined, item) => {
+                    formatter={(_value, name, item) => {
                       const raw = (item?.payload as VolPieRow | undefined)?.raw;
                       const amt = raw != null ? compactBoing(raw).short : "—";
-                      return [`${amt} BOING`, name ?? ""];
+                      return [`${amt} BOING`, String(name ?? "")];
                     }}
                   />
                   <Legend wrapperStyle={{ fontSize: 12 }} />
@@ -323,14 +323,14 @@ export function NetworkEconomyInsights() {
         ) : (
           <div className="h-[220px]">
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={cumulativeChart} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+              <LineChart data={cumulativeChart} margin={{ top: 8, right: 12, left: 10, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border-color)" opacity={0.5} />
                 <XAxis
                   dataKey="height"
                   tick={{ fill: "var(--text-muted)", fontSize: 10 }}
                   tickFormatter={(v) => `#${Number(v).toLocaleString()}`}
                 />
-                <YAxis tick={{ fill: "var(--text-muted)", fontSize: 10 }} tickFormatter={compactBoingAxis} width={44} />
+                <YAxis tick={{ fill: "var(--text-muted)", fontSize: 10 }} tickFormatter={compactBoingAxis} width={60} />
                 <Tooltip
                   contentStyle={{
                     backgroundColor: "var(--boing-navy-deep)",

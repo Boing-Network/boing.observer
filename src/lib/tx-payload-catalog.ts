@@ -57,6 +57,12 @@ export const PAYLOAD_VARIANT_LABELS: Record<PayloadVariantName, string> = {
   GovernancePropose: "Governance proposal",
   GovernanceVote: "Governance vote",
   GovernanceAdvanceCooling: "Governance advance (cooling)",
+  ReportLiveness: "Report liveness",
+  BridgeLockToBase: "Bridge lock to base",
+  BridgeClaimFromBase: "Bridge claim from base",
+  ReportEquivocationV2: "Report equivocation (v2)",
+  VestingCreate: "Create vesting schedule",
+  VestingClaim: "Claim vested funds",
 };
 
 /** Variants that are wire-defined but not yet consensus-admitted (or rarely seen). */

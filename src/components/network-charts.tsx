@@ -92,7 +92,7 @@ export function NetworkCharts() {
                 </div>
               ) : (
                 <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={intervalData} margin={{ top: 5, right: 5, left: 0, bottom: 0 }}>
+                  <LineChart data={intervalData} margin={{ top: 8, right: 12, left: 10, bottom: 0 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="var(--border-color)" opacity={0.5} />
                     <XAxis
                       dataKey="height"
@@ -100,6 +100,7 @@ export function NetworkCharts() {
                       tickFormatter={(v) => Number(v).toLocaleString()}
                     />
                     <YAxis
+                      width={56}
                       tick={{ fill: "var(--text-muted)", fontSize: 11 }}
                       tickFormatter={(v) => `${Number(v).toFixed(axis.unit === "s" ? 0 : 1)}`}
                     />
@@ -110,7 +111,7 @@ export function NetworkCharts() {
                         borderRadius: 8,
                       }}
                       labelStyle={{ color: "var(--text-primary)" }}
-                      formatter={(value: number | undefined, _n, item) => {
+                      formatter={(value, _n, item) => {
                         const sec = (item?.payload as { intervalSec?: number } | undefined)?.intervalSec;
                         return [sec != null ? formatIntervalLabel(sec) : String(value ?? "—"), "Interval"];
                       }}
@@ -131,7 +132,7 @@ export function NetworkCharts() {
           </div>
 
           <div className="glass-card p-4">
-            <h4 className="mb-1 text-sm font-medium text-[var(--text-muted)]">BOING moved per block</h4>
+            <h4 className="mb-1 text-sm font-medium text-[var(--text-muted)]">BOING moved per block (BOING)</h4>
             <p className="mb-3 text-xs text-[var(--text-muted)]">
               Transfer, bond, and unbond amounts (not how many txs)
             </p>
@@ -142,7 +143,7 @@ export function NetworkCharts() {
                 </div>
               ) : (
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={valueData} margin={{ top: 5, right: 5, left: 0, bottom: 0 }}>
+                  <BarChart data={valueData} margin={{ top: 8, right: 12, left: 10, bottom: 0 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="var(--border-color)" opacity={0.5} />
                     <XAxis
                       dataKey="height"
@@ -152,8 +153,7 @@ export function NetworkCharts() {
                     <YAxis
                       tick={{ fill: "var(--text-muted)", fontSize: 11 }}
                       tickFormatter={compactBoingAxis}
-                      width={44}
-                      label={{ value: "BOING", angle: -90, position: "insideLeft", fill: "var(--text-muted)", fontSize: 10 }}
+                      width={58}
                     />
                     <Tooltip
                       contentStyle={{
