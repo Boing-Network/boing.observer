@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { applyRateLimit, rateLimitConfigFromEnv } from "@/lib/rate-limit";
 import { getRpcBaseUrl, getTestnetRpcCandidates } from "@/lib/rpc-client";
 import { validateProxyPayload, type ProxyBatchEntry, type ProxyRequest } from "@/lib/rpc-proxy-policy";
 import type { NetworkId } from "@/lib/rpc-types";
@@ -96,6 +97,27 @@ export async function POST(req: NextRequest) {
   }
 
   if (checked.batch) {
+    // Middleware already charged 1 token for the HTTP POST; charge the remaining (N - 1) tokens so
+    // a 32-item batch cannot amplify upstream traffic 32x per rate-limit unit.
+    if (checked.items.length > 1) {
+      const rl = await applyRateLimit("/api/rpc", req.headers, rateLimitConfigFromEnv(process.env), {
+        cost: checked.items.length - 1,
+      });
+      if (rl && !rl.allowed) {
+        return NextResponse.json(
+          { error: `Too many requests. Try again in ${rl.retryAfterSec} seconds.`, code: "rate_limited" },
+          {
+            status: 429,
+            headers: {
+              "Retry-After": String(rl.retryAfterSec),
+              "X-RateLimit-Limit": String(rl.limit),
+              "X-RateLimit-Remaining": "0",
+              "Cache-Control": "no-store",
+            },
+          },
+        );
+      }
+    }
     return handleBatchRequest(network, upstreamBases, checked.items);
   }
 

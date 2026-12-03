@@ -75,4 +75,34 @@ describe("getTestnetRpcCandidates", () => {
     expect(callNum).toBe(3); // 1 non-JSON batch response + 2 individual fallbacks
     expect(out.map((r) => r.result)).toEqual(["ok:10", "ok:11"]);
   });
+
+  it("caps individual fallback concurrency at 4 so oversized batches cannot stampede the RPC edge", async () => {
+    let inFlight = 0;
+    let maxInFlight = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        const parsed = JSON.parse(String(init?.body ?? "{}"));
+        if (Array.isArray(parsed)) {
+          return new Response("error code: 1101 ", { status: 200 });
+        }
+        inFlight += 1;
+        if (inFlight > maxInFlight) maxInFlight = inFlight;
+        await new Promise((r) => setTimeout(r, 15));
+        inFlight -= 1;
+        return new Response(
+          JSON.stringify({ jsonrpc: "2.0", id: parsed.id, result: Number(parsed.params?.[0]) }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }),
+    );
+    const calls = Array.from({ length: 12 }, (_, i) => ({
+      method: "boing_getBlockByHeight",
+      params: [i],
+    }));
+    const out = await rpcBatchCall<number>("testnet", "https://rpc.example", calls);
+    expect(maxInFlight).toBeLessThanOrEqual(4);
+    expect(maxInFlight).toBeGreaterThan(1);
+    expect(out.map((r) => (r.ok ? r.result : -1))).toEqual(Array.from({ length: 12 }, (_, i) => i));
+  });
 });

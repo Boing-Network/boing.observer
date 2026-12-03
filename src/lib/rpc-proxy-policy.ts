@@ -5,55 +5,24 @@
 
 /** Methods the explorer browser client may invoke via the proxy. Everything else gets JSON-RPC -32601. */
 export const ALLOWED_RPC_METHODS: ReadonlySet<string> = new Set([
-  // Chain, sync, health & version
   "boing_chainHeight",
   "boing_getSyncState",
   "boing_health",
-  "boing_clientVersion",
-  // Blocks, transactions & logs (read-only)
   "boing_getBlockByHeight",
   "boing_getBlockByHash",
   "boing_getTransactionReceipt",
-  "boing_getLogs",
-  // Accounts, balances, history, Merkle proofs & vesting
   "boing_getAccount",
-  "boing_getBalance",
-  "boing_getAccountTransactions",
-  "boing_getAccountProof",
-  "boing_verifyAccountProof",
-  "boing_getVestingSchedule",
-  // Network info, fee policy, validators, staking, governance & BLS
   "boing_getNetworkInfo",
   "boing_getNetworkFeePolicy",
-  "boing_getValidators",
-  "boing_getStakingRewardPool",
-  "boing_getStakingRewardPoolSettlement",
-  "boing_listSlashRecords",
-  "boing_reverifySlashAppealBallots",
-  "boing_getLeaderVrfOutput",
-  "boing_governanceGetProposal",
-  "boing_governanceListProposals",
-  "boing_listBlsDualKeys",
-  "boing_verifyBlsAggregate",
-  "boing_verifyBlsAggregateResolve",
-  // Contracts & simulation (read-only)
   "boing_getContractCode",
   "boing_getContractStorage",
-  "boing_simulateContractCall",
-  "boing_simulateTransaction",
-  // Tokens & native DEX discovery (read-only)
-  "boing_listTokens",
-  "boing_getTokenMetadata",
-  "boing_listDexPools",
-  "boing_listDexTokens",
-  "boing_getDexToken",
-  // QA, RPC catalog, OpenAPI & faucet
+  // Account Merkle proofs (read-only; verification is a pure check of caller-supplied bytes)
+  "boing_getAccountProof",
+  "boing_verifyAccountProof",
   "boing_getQaRegistry",
   "boing_qaPoolList",
   "boing_qaPoolConfig",
   "boing_getRpcMethodCatalog",
-  "boing_getRpcOpenApi",
-  "boing_rpcSupportedMethods",
   "boing_qaCheck",
   "boing_faucetRequest",
   // .boing name registry (read-only)
@@ -62,29 +31,16 @@ export const ALLOWED_RPC_METHODS: ReadonlySet<string> = new Set([
   "boing_getNameInfo",
   "boing_checkNames",
   "boing_namesOwnedBy",
-  // Media blob metadata & DAS sampling (raw bytes stay on gated /api/blob/download - never this proxy)
+  "boing_simulateContractCall",
+  // Media blob metadata (bytes stay on gated /api/blob/download - not this proxy)
   "boing_getBlobMeta",
-  "boing_getBlobAccess",
-  "boing_getMediaBlobParams",
-  "boing_listBlobSampleOffers",
-  "boing_listSmtBlobSampleOffers",
-  "boing_listBlobSampleServeChallenges",
-  "boing_getBlobSampleServeChallenge",
-  "boing_getBlobDasLightClientBatch",
-  "boing_getBlobDasSample",
-  "boing_getBlobDasSuccinctProofPlan",
-  "boing_quoteBlobSampleSettle",
-  "boing_verifyBlobDasSuccinctProof",
 ]);
 
 /** Methods that are too heavy or side-effecting to multiply inside a JSON-RPC batch. */
 export const BATCH_DISALLOWED_METHODS: ReadonlySet<string> = new Set([
   "boing_faucetRequest",
   "boing_qaCheck",
-  "boing_simulateTransaction",
   "boing_simulateContractCall",
-  "boing_getLogs",
-  "boing_listTokens",
 ]);
 
 /** Matches upstream gateway (`workers/public-rpc-gateway/src/methodPolicy.generated.ts`). */

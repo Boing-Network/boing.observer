@@ -99,6 +99,26 @@ test.describe("app-level rate limiting", () => {
     const other = await request.get("/api/qa/vote", { headers: { "x-forwarded-for": b } });
     expect(other.status()).not.toBe(429);
   });
+
+  test("weights /api/rpc batches by item count so 32-item batches hit 429 within 240 items/min", async ({ request }) => {
+    const ip = `198.51.100.${Math.floor(Math.random() * 150) + 80}`;
+    const batch = Array.from({ length: 32 }, (_, i) => ({
+      jsonrpc: "2.0",
+      id: i + 1,
+      method: "boing_submitTransaction",
+      params: [],
+    }));
+    const statuses: number[] = [];
+    for (let i = 0; i < 8; i += 1) {
+      const res = await request.post("/api/rpc", {
+        headers: { "content-type": "application/json", "x-boing-rpc-network": "testnet", "x-forwarded-for": ip },
+        data: batch,
+      });
+      statuses.push(res.status());
+    }
+    expect(statuses.slice(0, 7).every((s) => s === 200)).toBe(true);
+    expect(statuses[7]).toBe(429);
+  });
 });
 
 test.describe("CSP + security headers", () => {

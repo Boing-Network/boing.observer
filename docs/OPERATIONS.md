@@ -34,14 +34,14 @@ dashboard, and secrets with `wrangler secret put`. `NEXT_PUBLIC_*` values are in
 | `TOKEN_METADATA_GATEWAY_URLS` | server | Extra comma-separated gateway templates with a `{hash}` placeholder for off-chain token metadata |
 | `TOKEN_METADATA_ALLOW_UNVERIFIED` | server | `1` accepts metadata whose bytes do not BLAKE3-hash to the on-chain `description_hash` (legacy uploads). Off by default: unmatched bodies are ignored |
 
-Test-only (Playwright): `PLAYWRIGHT_BASE_URL`, `OBSERVER_CONTRACTS_LIVE=1`, `OBSERVER_NAMES_LIVE=1` (run the live testnet
+Test-only (Playwright): `PLAYWRIGHT_BASE_URL`, `PLAYWRIGHT_CHROMIUM_EXECUTABLE` (optional path to Chromium / `chrome-headless-shell`), `OBSERVER_CONTRACTS_LIVE=1`, `OBSERVER_NAMES_LIVE=1` (run the live testnet
 specs), `CONTRACT_SHOTS=1`, `NAMES_SHOTS=1` (screenshots), `CI`.
 
 ## Scripts and commands
 
 | Command | Purpose |
 |---------|---------|
-| `npm run dev` | Local Next.js on :3000 |
+| `npm run dev` | Local Next.js on `localhost:3000` (pass `-- -H 0.0.0.0` to expose on LAN) |
 | `npm run lint` | ESLint (`eslint . --ext .ts,.tsx,.js,.jsx,.mjs`) |
 | `npm run typecheck` | `tsc --noEmit` (tests excluded) |
 | `npm test` / `npm run test:watch` | Vitest unit tests (`src/**/*.test.ts(x)`) |
@@ -69,10 +69,10 @@ Workers & Pages -> boing-observer -> Domains & Routes.
 
 - Global headers: `security-headers.mjs` (see [HANDOFF.md](../HANDOFF.md)). Changing them requires updating
   `src/lib/security-headers.test.ts`.
-- `/api/rpc` policy is in `src/lib/rpc-proxy-policy.ts` (read-only allow-list aligned with upstream `BOING_RPC_SUPPORTED_METHODS`, up to `32` items per read batch while disallowing `boing_faucetRequest` in batches, param/id validation, size caps). Upstream `429` / `-32016` and client `4xx` / protocol errors propagate directly without failing over (`isFailoverEligibleRpcError`). Direct server API routes share `src/lib/api-rpc-error.ts` (`rpcErrorHttpResponse`), preserving HTTP `429` + `Retry-After` and mapping `-32057` (missing/invalid operator token) to `403`. To expose a new method to the browser, add it to `ALLOWED_RPC_METHODS` and its tests.
+- `/api/rpc` policy is in `src/lib/rpc-proxy-policy.ts` (strict allow-list limited to methods the explorer UI invokes plus `boing_faucetRequest`, up to `32` items per read batch while disallowing `boing_faucetRequest` / `boing_qaCheck` / `boing_simulateContractCall` in batches, param/id validation, size caps). **Proxy changelog:** upstream `429` / `-32016` now propagates as **HTTP `429` + `Retry-After`** (with a `-32016` JSON-RPC error body) rather than HTTP `200`, and client `4xx` / protocol errors propagate directly without failing over (`isFailoverEligibleRpcError`). Direct server API routes share `src/lib/api-rpc-error.ts` (`rpcErrorHttpResponse`), preserving HTTP `429` + `Retry-After` and mapping `-32057` (missing/invalid operator token) to `403`. To expose a new method to the browser, add it to `ALLOWED_RPC_METHODS` and its tests.
 - **Node health probes (`/api/node/probes`) & `GET /ws`:** `GET /api/node/probes?network=testnet|mainnet` only hits fixed `/live.json` → `/live` and `/ready.json` → `/ready` paths on configured RPC origins (`redirect: "error"`, 8 KiB streaming cap; never accepts arbitrary host/path inputs), propagates `429`, surfaces node `503` readiness reasons, and runs under the default `API_RATE_LIMITER` bucket (120/min per-isolate). Upstream `GET /ws` (`newHeads`) is intentionally **not** exposed to browsers because `connect-src 'self'` blocks direct WebSockets and OpenNext Workers lack stateful WS relay routing; the explorer retains 30–60 s polling on `/` via `/api/rpc`.
 - **Rate limiting** (`src/middleware.ts` + `src/lib/rate-limit.ts`), per client IP (`cf-connecting-ip`, then `x-real-ip` / `x-forwarded-for`), fixed one-minute windows:
-  `/api/rpc` 240, heavy routes (`account/history`, `account/nfts`, `asset/*`, `tokens/index`, `contract/interface`, `dex/*`, `blob/*`) 60,
+  `/api/rpc` 240 (weighted by batch item count: `/api/rpc/route.ts` charges the remaining `N - 1` tokens for an `N`-item batch after middleware charges `1`, preventing 32x batch amplification), heavy routes (`account/history`, `account/nfts`, `asset/*`, `tokens/index`, `contract/interface`, `dex/*`, `blob/*`) 60,
   `/api/qa/vote` 10, `/api/csp-report` 20, other `/api/*` (including `/api/node/probes`) 120. Over the limit returns `429` with `Retry-After` and
   `code: "rate_limited"`; the explorer client shows "Too many requests. Try again in N seconds." and does not auto-retry a
   `Retry-After` > 1 s. **Caveat:** without a binding the counters live in each Worker isolate's memory, so the global limit is looser

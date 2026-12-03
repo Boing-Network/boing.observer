@@ -22,32 +22,38 @@ describe("validateProxyRequest", () => {
     });
   });
 
-  it("allows read-only upstream methods including proofs, tokens, DEX, validators, governance, and DAS", () => {
+  it("allows only UI-invoked read-only upstream methods plus faucetRequest", () => {
     for (const m of [
+      "boing_chainHeight",
+      "boing_getSyncState",
+      "boing_health",
+      "boing_getBlockByHeight",
+      "boing_getBlockByHash",
+      "boing_getTransactionReceipt",
+      "boing_getAccount",
+      "boing_getNetworkInfo",
+      "boing_getNetworkFeePolicy",
+      "boing_getContractCode",
+      "boing_getContractStorage",
       "boing_getAccountProof",
       "boing_verifyAccountProof",
-      "boing_getNetworkFeePolicy",
-      "boing_getBalance",
-      "boing_getLogs",
-      "boing_getAccountTransactions",
-      "boing_listTokens",
-      "boing_getTokenMetadata",
-      "boing_listDexPools",
-      "boing_listDexTokens",
-      "boing_getDexToken",
-      "boing_getValidators",
-      "boing_governanceListProposals",
-      "boing_simulateTransaction",
-      "boing_clientVersion",
-      "boing_getBlobAccess",
-      "boing_getBlobDasLightClientBatch",
-      "boing_getBlobDasSample",
-      "boing_quoteBlobSampleSettle",
-      "boing_verifyBlobDasSuccinctProof",
+      "boing_getQaRegistry",
+      "boing_qaPoolList",
+      "boing_qaPoolConfig",
+      "boing_getRpcMethodCatalog",
+      "boing_qaCheck",
+      "boing_faucetRequest",
+      "boing_resolveName",
+      "boing_reverseName",
+      "boing_getNameInfo",
+      "boing_checkNames",
+      "boing_namesOwnedBy",
+      "boing_simulateContractCall",
+      "boing_getBlobMeta",
     ]) {
       expect(ALLOWED_RPC_METHODS.has(m)).toBe(true);
     }
-    // Raw blob bytes, submission, and operator writes stay excluded from public proxy.
+    // Submission, raw blobs, operator writes, and heavy/server-only methods stay excluded from public proxy.
     for (const denied of [
       "boing_getBlob",
       "boing_submitTransaction",
@@ -55,6 +61,17 @@ describe("validateProxyRequest", () => {
       "boing_qaPoolVote",
       "boing_registerDappMetrics",
       "boing_operatorApplyQaPolicy",
+      "boing_getLogs",
+      "boing_simulateTransaction",
+      "boing_getAccountTransactions",
+      "boing_verifyBlsAggregate",
+      "boing_verifyBlsAggregateResolve",
+      "boing_reverifySlashAppealBallots",
+      "boing_listTokens",
+      "boing_listDexPools",
+      "boing_listDexTokens",
+      "boing_getBlobDasSample",
+      "boing_verifyBlobDasSuccinctProof",
     ]) {
       expect(ALLOWED_RPC_METHODS.has(denied)).toBe(false);
     }
@@ -136,7 +153,7 @@ describe("validateProxyPayload", () => {
 
     expect(
       validateProxyPayload([
-        { jsonrpc: "2.0", id: 1, method: "boing_getLogs", params: [{ fromBlock: 0, toBlock: 10 }] },
+        { jsonrpc: "2.0", id: 1, method: "boing_simulateContractCall", params: ["0x00", "0x00"] },
       ]),
     ).toMatchObject({ ok: false, kind: "invalid", id: 1 });
 

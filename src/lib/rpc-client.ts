@@ -147,9 +147,33 @@ export type RpcBatchOutcome<T> =
   | { ok: true; result: T }
   | { ok: false; error: BoingRpcCallError };
 
+const FALLBACK_CONCURRENCY = 4;
+
+async function mapPool<TItem, TOut>(
+  items: readonly TItem[],
+  concurrency: number,
+  fn: (item: TItem) => Promise<TOut>,
+): Promise<TOut[]> {
+  if (items.length === 0) return [];
+  const results = new Array<TOut>(items.length);
+  let nextIdx = 0;
+  const workerCount = Math.min(Math.max(1, concurrency), items.length);
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (true) {
+        const idx = nextIdx;
+        nextIdx += 1;
+        if (idx >= items.length) return;
+        results[idx] = await fn(items[idx]!);
+      }
+    }),
+  );
+  return results;
+}
+
 /**
  * Execute multiple read-only JSON-RPC calls using bounded batches (`<= 32` per HTTP request).
- * Falls back to individual `rpcCall`s if a batch fails size caps or contains a batch-disallowed method.
+ * Falls back to individual `rpcCall`s (max 4 concurrent) if a batch fails size caps or contains a batch-disallowed method.
  */
 export async function rpcBatchCall<T = unknown>(
   network: NetworkId,
@@ -158,23 +182,23 @@ export async function rpcBatchCall<T = unknown>(
 ): Promise<Array<RpcBatchOutcome<T>>> {
   if (calls.length === 0) return [];
 
+  const runSingle = async (c: RpcBatchSpec): Promise<RpcBatchOutcome<T>> => {
+    try {
+      const result = await rpcCall<T>(network, baseUrl, c.method, c.params ?? []);
+      return { ok: true, result };
+    } catch (err) {
+      return {
+        ok: false,
+        error:
+          err instanceof BoingRpcCallError
+            ? err
+            : new BoingRpcCallError(err instanceof Error ? err.message : String(err), { method: c.method }),
+      };
+    }
+  };
+
   if (calls.length === 1 || calls.some((c) => BATCH_DISALLOWED_METHODS.has(c.method))) {
-    return Promise.all(
-      calls.map(async (c): Promise<RpcBatchOutcome<T>> => {
-        try {
-          const result = await rpcCall<T>(network, baseUrl, c.method, c.params ?? []);
-          return { ok: true, result };
-        } catch (err) {
-          return {
-            ok: false,
-            error:
-              err instanceof BoingRpcCallError
-                ? err
-                : new BoingRpcCallError(err instanceof Error ? err.message : String(err), { method: c.method }),
-          };
-        }
-      }),
-    );
+    return mapPool(calls, FALLBACK_CONCURRENCY, runSingle);
   }
 
   const out: Array<RpcBatchOutcome<T>> = [];
@@ -188,22 +212,7 @@ export async function rpcBatchCall<T = unknown>(
     }));
 
     const fallbackIndividually = async (): Promise<Array<RpcBatchOutcome<T>>> =>
-      Promise.all(
-        chunk.map(async (c): Promise<RpcBatchOutcome<T>> => {
-          try {
-            const result = await rpcCall<T>(network, baseUrl, c.method, c.params ?? []);
-            return { ok: true, result };
-          } catch (err) {
-            return {
-              ok: false,
-              error:
-                err instanceof BoingRpcCallError
-                  ? err
-                  : new BoingRpcCallError(err instanceof Error ? err.message : String(err), { method: c.method }),
-            };
-          }
-        }),
-      );
+      mapPool(chunk, FALLBACK_CONCURRENCY, runSingle);
 
     try {
       let res = await postRpcPayload(network, baseUrl, JSON.stringify(wireReqs));

@@ -109,6 +109,25 @@ describe("applyRateLimit", () => {
     const ok = await applyRateLimit("/api/rpc", h({}), cfg, { limiter: new InMemoryRateLimiter(), binding: boom });
     expect(ok?.allowed).toBe(true);
   });
+  it("charges multi-item batch costs against both the in-memory limiter and the Workers binding", async () => {
+    const limiter = new InMemoryRateLimiter();
+    let bindingCalls = 0;
+    const binding = {
+      limit: async () => {
+        bindingCalls += 1;
+        return { success: bindingCalls <= 240 };
+      },
+    };
+    const headers = h({ "cf-connecting-ip": "8.8.4.4" });
+    for (let i = 0; i < 7; i += 1) {
+      const r = await applyRateLimit("/api/rpc", headers, cfg, { limiter, binding, now: 0, cost: 32 });
+      expect(r?.allowed).toBe(true);
+    }
+    expect(bindingCalls).toBe(224);
+    const over = await applyRateLimit("/api/rpc", headers, cfg, { limiter, binding, now: 0, cost: 32 });
+    expect(over?.allowed).toBe(false);
+    expect(over?.remaining).toBe(0);
+  });
 });
 
 describe("rateLimitConfigFromEnv", () => {

@@ -1,12 +1,7 @@
-import fs from "node:fs";
-import { chromium, defineConfig, devices } from "@playwright/test";
+import { defineConfig, devices } from "@playwright/test";
 
 const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? "http://127.0.0.1:3000";
-const CONTAINER_HEADLESS_SHELL = "/ms-playwright/chrome-headless-shell-linux64/chrome-headless-shell";
-const fallbackExecutablePath =
-  !fs.existsSync(chromium.executablePath()) && fs.existsSync(CONTAINER_HEADLESS_SHELL)
-    ? CONTAINER_HEADLESS_SHELL
-    : undefined;
+const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE?.trim() || undefined;
 
 export default defineConfig({
   testDir: "e2e",
@@ -18,7 +13,7 @@ export default defineConfig({
   use: {
     baseURL,
     trace: "on-first-retry",
-    ...(fallbackExecutablePath ? { launchOptions: { executablePath: fallbackExecutablePath } } : {}),
+    ...(executablePath ? { launchOptions: { executablePath } } : {}),
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: {
