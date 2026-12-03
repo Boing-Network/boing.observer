@@ -36,7 +36,7 @@
     "source-map-js": "1.2.2"
   },
   "devDependencies": {
-    "@opennextjs/cloudflare": "^1.20.13",
+    "@opennextjs/cloudflare": "^1.20.19",
     "@playwright/test": "^1.50.1",
     "@types/node": "^22.10.1",
     "@types/react": "^18.3.12",
