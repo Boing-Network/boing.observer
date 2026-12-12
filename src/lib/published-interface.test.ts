@@ -3,9 +3,12 @@ import { describe, expect, it } from "vitest";
 import { applyPublishedInterface, identifyContract } from "./contract-identify";
 import {
   TESTNET_INTERFACE_REGISTRY,
+  TESTNET_INTERFACE_REGISTRY_V2,
   bytesToHex,
-  claimerKey,
-  fieldKey,
+  claimerKey as claimerKeyV1,
+  claimerKeyV2 as claimerKey,
+  fieldKey as fieldKeyV1,
+  fieldKeyV2 as fieldKey,
   isDisallowedExternalHost,
   nonceDerivedAddress,
   resolvePublishedInterface,
@@ -40,7 +43,7 @@ function makeRpc(opts: { claimer: string; hash?: string; nonce?: number }) {
   for (let i = 0; i * 32 < u.length; i++) store.set(fieldKey(CONTRACT, 2 + i), word(u.slice(i * 32, i * 32 + 32)));
   return async <T,>(method: string, params: unknown[]): Promise<T> => {
     if (method === "boing_getContractStorage") {
-      expect(params[0]).toBe(`0x${TESTNET_INTERFACE_REGISTRY}`);
+      expect(params[0]).toBe(`0x${TESTNET_INTERFACE_REGISTRY_V2}`);
       const key = String(params[1]).slice(2);
       return { value: `0x${store.get(key) ?? "0".repeat(64)}` } as T;
     }
@@ -84,6 +87,37 @@ describe("published interfaces", () => {
     const pub = await resolvePublishedInterface(makeRpc({ claimer: DEPLOYER }), CONTRACT, { fetcher: fetcher(JSON_TEXT + " ") });
     expect(pub?.verified).toBe(false);
     expect(pub?.hashVerified).toBe(false);
+  });
+
+  it("never verifies a legacy registry v1 record (overwritable through neighbouring records)", async () => {
+    const hash = bytesToHex(blake3(new TextEncoder().encode(JSON_TEXT)));
+    const v1 = new Map<string, string>();
+    v1.set(claimerKeyV1(CONTRACT), DEPLOYER);
+    v1.set(fieldKeyV1(CONTRACT, 8), DEPLOYER);
+    v1.set(fieldKeyV1(CONTRACT, 0), hash);
+    const u = new TextEncoder().encode(URI);
+    const len = new Uint8Array(32);
+    len[31] = u.length;
+    v1.set(fieldKeyV1(CONTRACT, 1), bytesToHex(len));
+    for (let i = 0; i * 32 < u.length; i++) {
+      const w = new Uint8Array(32);
+      w.set(u.slice(i * 32, i * 32 + 32));
+      v1.set(fieldKeyV1(CONTRACT, 2 + i), bytesToHex(w));
+    }
+    const rpc = async <T,>(method: string, params: unknown[]): Promise<T> => {
+      if (method === "boing_getContractStorage") {
+        const map = params[0] === `0x${TESTNET_INTERFACE_REGISTRY}` ? v1 : new Map<string, string>();
+        return { value: `0x${map.get(String(params[1]).slice(2)) ?? "0".repeat(64)}` } as T;
+      }
+      if (method === "boing_getAccount") return { nonce: 20 } as T;
+      throw new Error(method);
+    };
+    const pub = await resolvePublishedInterface(rpc, CONTRACT, { fetcher: fetcher(JSON_TEXT) });
+    expect(pub?.layout).toBe("v1");
+    expect(pub?.verified).toBe(false);
+    expect(pub?.problem).toMatch(/registry v1/);
+    const id = applyPublishedInterface(identifyContract({ network: "testnet", address64: CONTRACT, code: null }), pub);
+    expect(id.source).toBe("none");
   });
 
   it("returns null when nothing is published", async () => {
