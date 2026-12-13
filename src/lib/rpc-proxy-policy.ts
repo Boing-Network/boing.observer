@@ -34,6 +34,8 @@ export const ALLOWED_RPC_METHODS: ReadonlySet<string> = new Set([
   "boing_simulateContractCall",
   // Media blob metadata (bytes stay on gated /api/blob/download - not this proxy)
   "boing_getBlobMeta",
+  // Native multisig config + proposals (read-only; bounded scan on the node)
+  "boing_getMultisig",
 ]);
 
 /** Methods that are too heavy or side-effecting to multiply inside a JSON-RPC batch. */

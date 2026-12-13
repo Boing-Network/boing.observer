@@ -89,6 +89,9 @@ export type TxPayloadKind =
   | "ReportEquivocationV2"
   | "VestingCreate"
   | "VestingClaim"
+  | "MultisigCreate"
+  | "MultisigPropose"
+  | "MultisigApprove"
   | "Unknown";
 
 /** Execution outcome when blocks are fetched with `include_receipts: true`. */

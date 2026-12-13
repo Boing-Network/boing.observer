@@ -50,6 +50,7 @@ describe("validateProxyRequest", () => {
       "boing_namesOwnedBy",
       "boing_simulateContractCall",
       "boing_getBlobMeta",
+      "boing_getMultisig",
     ]) {
       expect(ALLOWED_RPC_METHODS.has(m)).toBe(true);
     }

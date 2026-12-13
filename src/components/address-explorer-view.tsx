@@ -18,6 +18,7 @@ import { formatBoingBase, ledgerToBaseUnits } from "@/lib/native-unit";
 import { AccountContractHints } from "@/components/account-contract-hints";
 import { AccountTxHistory } from "@/components/account-tx-history";
 import { AccountNames } from "@/components/account-names";
+import { AccountMultisig } from "@/components/account-multisig";
 import { BoingNameTag } from "@/components/boing-name-tag";
 import { AssetMediaThumb } from "@/components/asset-media-thumb";
 import { AssetMetadataSection, type ExplorerAssetProfilePayload } from "@/components/asset-metadata-section";
@@ -438,6 +439,8 @@ function AddressExplorerViewContent({
           />
         </section>
       )}
+
+      {variant === "account" && isHex64(address) ? <AccountMultisig address64={address} network={network} /> : null}
 
       {isHex64(address) ? (
         <AccountTxHistory
