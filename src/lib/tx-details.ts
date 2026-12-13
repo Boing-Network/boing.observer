@@ -314,11 +314,23 @@ export function buildPayloadDetailLines(
     }
     case "MultisigCreate": {
       const owners = Array.isArray(p.owners) ? p.owners.map((o) => hexForLink(o)) : [];
-      const fromReceipt = ctx?.success !== false ? multisigIdFromReturnData(ctx?.returnData) : null;
-      const derived =
-        ctx?.sender != null && ctx?.nonce != null ? multisigAccountId(hexForLink(ctx.sender), String(ctx.nonce)) : null;
-      const ms = fromReceipt ?? derived;
-      if (ms) lines.push({ label: "Multisig account", value: shortenHash(ms) || "—", accountHex64: ms });
+      // A failed create made no account: never link the derived id then, or visitors could fund an
+      // address no multisig will ever exist at (the nonce is spent, so the funds would be stuck).
+      if (ctx?.success === false) {
+        lines.push({ label: "Multisig account", value: "Not created (transaction failed)" });
+      } else {
+        const fromReceipt = multisigIdFromReturnData(ctx?.returnData);
+        const derived =
+          ctx?.sender != null && ctx?.nonce != null ? multisigAccountId(hexForLink(ctx.sender), String(ctx.nonce)) : null;
+        const ms = fromReceipt ?? derived;
+        if (ms) {
+          lines.push({
+            label: fromReceipt || ctx?.success === true ? "Multisig account" : "Multisig account (once included)",
+            value: shortenHash(ms) || "—",
+            accountHex64: ms,
+          });
+        }
+      }
       lines.push({ label: "Approvals needed", value: `${String(p.threshold ?? "?")} of ${owners.length}` });
       owners.forEach((o, i) => lines.push({ label: `Owner ${i + 1}`, value: shortenHash(o) || "—", accountHex64: o || undefined }));
       return lines;

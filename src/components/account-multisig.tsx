@@ -140,7 +140,13 @@ export function AccountMultisig({ address64, network }: { address64: string; net
                         "Unrecognized action"
                       )}
                     </p>
-                    {p.approved_by.length > 0 ? (
+                    {p.status === "voided" ? (
+                      // The node maps approval bits to the CURRENT owners, but a voided proposal was approved
+                      // under an earlier owner set, so naming approvers here could credit the wrong accounts.
+                      <p className="mt-1 text-xs text-[var(--text-muted)]">
+                        Approved under an earlier owner set ({p.approvals} approval{p.approvals === 1 ? "" : "s"}).
+                      </p>
+                    ) : p.approved_by.length > 0 ? (
                       <p className="mt-1 text-xs text-[var(--text-muted)]">
                         Approved by{" "}
                         {p.approved_by.map((o, i) => (

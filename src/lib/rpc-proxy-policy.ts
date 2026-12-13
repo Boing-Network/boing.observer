@@ -43,6 +43,8 @@ export const BATCH_DISALLOWED_METHODS: ReadonlySet<string> = new Set([
   "boing_faucetRequest",
   "boing_qaCheck",
   "boing_simulateContractCall",
+  // Scans up to 4,096 proposals per call: one per request, not 32 in a batch.
+  "boing_getMultisig",
 ]);
 
 /** Matches upstream gateway (`workers/public-rpc-gateway/src/methodPolicy.generated.ts`). */

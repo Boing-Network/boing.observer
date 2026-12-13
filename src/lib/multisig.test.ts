@@ -26,7 +26,13 @@ describe("native multisig payloads", () => {
     expect(getTxPayloadKind(payload)).toBe("MultisigCreate");
     expect(getTxPayloadSummary(payload)).toBe("create 2-of-2 multisig");
     const derived = buildPayloadDetailLines(payload, 1, "testnet", { sender: `0x${h(1)}`, nonce: 7 });
-    expect(derived[0]).toMatchObject({ label: "Multisig account", accountHex64: "39907b3a3d18f446d43ce69140ecd1d6cdd7e0125fed524846dbc197233d345d" });
+    expect(derived[0]).toMatchObject({ label: "Multisig account (once included)", accountHex64: "39907b3a3d18f446d43ce69140ecd1d6cdd7e0125fed524846dbc197233d345d" });
+    const included = buildPayloadDetailLines(payload, 1, "testnet", { sender: `0x${h(1)}`, nonce: 7, success: true });
+    expect(included[0]).toMatchObject({ label: "Multisig account", accountHex64: "39907b3a3d18f446d43ce69140ecd1d6cdd7e0125fed524846dbc197233d345d" });
+    // Second audit: a failed create links no account (funds sent there would be stuck).
+    const failed = buildPayloadDetailLines(payload, 1, "testnet", { sender: `0x${h(1)}`, nonce: 7, success: false });
+    expect(failed[0]).toEqual({ label: "Multisig account", value: "Not created (transaction failed)" });
+    expect(failed.some((l) => l.accountHex64 === "39907b3a3d18f446d43ce69140ecd1d6cdd7e0125fed524846dbc197233d345d")).toBe(false);
     expect(derived.find((l) => l.label === "Approvals needed")?.value).toBe("2 of 2");
     const fromReceipt = buildPayloadDetailLines(payload, 1, "testnet", { returnData: `0x${h(9)}`, success: true });
     expect(fromReceipt[0].accountHex64).toBe(h(9));
