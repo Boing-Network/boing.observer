@@ -20,7 +20,7 @@ in boing.finance. Stack: Next.js 15 App Router, React 18, Tailwind, deployed to 
 | `/` | Height, latest blocks (slow auto-refresh), unified search |
 | `/block/:height`, `/block/hash/:hash` | Header, receipts/blobs roots, signature count, per-tx priority tips, tx list |
 | `/tx/:txId` | Receipt, payload decode, fee estimate, priority tip, blob/media access |
-| `/account/:address` | Balance (18-dec base units), nonce, stake, pending unbond, history window, NFT gallery |
+| `/account/:address` | Balance (18-dec base units), nonce, stake, pending unbond, history window, NFT gallery; native multisig panel (owners, threshold, proposals and approvers via `boing_getMultisig`) when the address is a multisig |
 | `/asset/:address`, `/asset/:address/item/:tokenId`, `/tokens` | Token/NFT profiles, linked companions, metadata |
 | `/name/:label` | Name registry lookup |
 | `/dex/pools`, `/dex/tokens`, `/dex/quote` | Read-only DEX directory and constant-product quotes (SDK) |

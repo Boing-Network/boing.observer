@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ALLOWED_RPC_METHODS,
+  BATCH_DISALLOWED_METHODS,
   MAX_RPC_BATCH,
   MAX_RPC_PARAMS,
   validateProxyPayload,
@@ -50,9 +51,12 @@ describe("validateProxyRequest", () => {
       "boing_namesOwnedBy",
       "boing_simulateContractCall",
       "boing_getBlobMeta",
+      "boing_getMultisig",
     ]) {
       expect(ALLOWED_RPC_METHODS.has(m)).toBe(true);
     }
+    // Each call scans up to 4,096 proposals on the node: never 32 of them in one batch.
+    expect(BATCH_DISALLOWED_METHODS.has("boing_getMultisig")).toBe(true);
     // Submission, raw blobs, operator writes, and heavy/server-only methods stay excluded from public proxy.
     for (const denied of [
       "boing_getBlob",

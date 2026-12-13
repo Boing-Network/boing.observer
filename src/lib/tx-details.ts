@@ -14,6 +14,7 @@ import {
 } from "./tx-payload";
 import { formatPurposeLabel } from "./asset-kind-label";
 import { parseAssetDisplayMetadata } from "./extract-media-url";
+import { multisigAccountId, multisigIdFromReturnData, normalizeMultisigAction } from "./multisig";
 
 function formatBoingName(name: unknown): string {
   const s = String(name ?? "").trim();
@@ -49,7 +50,15 @@ export function hexPreview(prefixed: string, maxHexChars = 48): string {
   return `0x${h.slice(0, maxHexChars)}… (${Math.floor(h.length / 2)} bytes)`;
 }
 
-export function buildPayloadDetailLines(payload: unknown, height?: number | null, network?: string | null): TxDetailLine[] {
+/** Extra tx fields some payloads need (the new multisig id comes from sender + nonce, or the receipt). */
+export type TxDetailContext = { sender?: unknown; nonce?: unknown; returnData?: unknown; success?: boolean | null };
+
+export function buildPayloadDetailLines(
+  payload: unknown,
+  height?: number | null,
+  network?: string | null,
+  ctx?: TxDetailContext,
+): TxDetailLine[] {
   const kind = getTxPayloadKind(payload);
   const p = getTxPayloadInner(payload);
   const lines: TxDetailLine[] = [];
@@ -303,6 +312,60 @@ export function buildPayloadDetailLines(payload: unknown, height?: number | null
       }
       return lines;
     }
+    case "MultisigCreate": {
+      const owners = Array.isArray(p.owners) ? p.owners.map((o) => hexForLink(o)) : [];
+      // A failed create made no account: never link the derived id then, or visitors could fund an
+      // address no multisig will ever exist at (the nonce is spent, so the funds would be stuck).
+      if (ctx?.success === false) {
+        lines.push({ label: "Multisig account", value: "Not created (transaction failed)" });
+      } else {
+        const fromReceipt = multisigIdFromReturnData(ctx?.returnData);
+        const derived =
+          ctx?.sender != null && ctx?.nonce != null ? multisigAccountId(hexForLink(ctx.sender), String(ctx.nonce)) : null;
+        const ms = fromReceipt ?? derived;
+        if (ms) {
+          lines.push({
+            label: fromReceipt || ctx?.success === true ? "Multisig account" : "Multisig account (once included)",
+            value: shortenHash(ms) || "—",
+            accountHex64: ms,
+          });
+        }
+      }
+      lines.push({ label: "Approvals needed", value: `${String(p.threshold ?? "?")} of ${owners.length}` });
+      owners.forEach((o, i) => lines.push({ label: `Owner ${i + 1}`, value: shortenHash(o) || "—", accountHex64: o || undefined }));
+      return lines;
+    }
+    case "MultisigPropose": {
+      const ms = hexForLink(p.multisig);
+      lines.push({ label: "Multisig", value: shortenHash(ms) || "—", accountHex64: ms || undefined });
+      const a = normalizeMultisigAction(p.action);
+      if (a.type === "transfer") {
+        lines.push({ label: "Action", value: "Send BOING from the multisig" });
+        lines.push({ label: "Recipient", value: shortenHash(a.to) || "—", accountHex64: a.to || undefined });
+        lines.push({ label: "Amount", value: `${formatBoingAmount(a.amount, height, network)} BOING` });
+      } else if (a.type === "set_owners") {
+        lines.push({ label: "Action", value: `Change owners to ${a.threshold} of ${a.owners.length} (voids other open proposals)` });
+        a.owners.forEach((o, i) => lines.push({ label: `New owner ${i + 1}`, value: shortenHash(o) || "—", accountHex64: o || undefined }));
+      } else {
+        lines.push({ label: "Action", value: "Unrecognized action" });
+      }
+      const exp = Number(p.expires_at);
+      if (Number.isFinite(exp) && exp > 0) {
+        lines.push({ label: "Expires", value: new Date(exp * 1000).toISOString().replace("T", " ").slice(0, 16) + " UTC" });
+      }
+      lines.push({ label: "Note", value: "Proposing counts as the proposer's approval" });
+      return lines;
+    }
+    case "MultisigApprove": {
+      const ms = hexForLink(p.multisig);
+      lines.push({ label: "Multisig", value: shortenHash(ms) || "—", accountHex64: ms || undefined });
+      lines.push({ label: "Proposal", value: `#${String(p.proposal_id ?? "?")}` });
+      const rd = hexForLink(ctx?.returnData);
+      if (ctx?.success !== false && (rd === "01" || rd === "00")) {
+        lines.push({ label: "Result", value: rd === "01" ? "Threshold reached: the action ran in this transaction" : "Approval recorded (more needed)" });
+      }
+      return lines;
+    }
     case "SubmitSlashAppeal":
       lines.push({ label: "Slash id", value: String(p.slash_id ?? p.slashId ?? "—") });
       return lines;
@@ -329,6 +392,9 @@ export function kindBadgeTone(kind: TxPayloadKind): string {
     case "ValidatorUnjail":
     case "VestingCreate":
     case "VestingClaim":
+    case "MultisigCreate":
+    case "MultisigPropose":
+    case "MultisigApprove":
       return "border-network-primary/40 bg-network-primary/15 text-network-primary-light";
     case "QaPoolVote":
     case "SubmitSlashAppeal":
