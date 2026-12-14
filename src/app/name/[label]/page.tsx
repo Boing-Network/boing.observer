@@ -15,6 +15,7 @@ import {
   type BoingNameInfo,
 } from "@/lib/boing-names";
 import type { NetworkId } from "@/lib/rpc-methods";
+import { explorerPathHref } from "@/lib/explorer-href";
 
 const STATUS_STYLE: Record<string, string> = {
   active: "border-emerald-400/40 bg-emerald-400/10 text-emerald-300",
@@ -107,7 +108,7 @@ export default function NamePage() {
             </dd>
             <dt className="text-[var(--text-muted)]">Registered</dt>
             <dd>
-              <Link className="text-network-cyan hover:underline" href={`/block/${rec.registered_at}?network=${network}`}>
+              <Link className="text-network-cyan hover:underline" href={explorerPathHref(`/block/${rec.registered_at}`, network)}>
                 block {rec.registered_at.toLocaleString()}
               </Link>
             </dd>

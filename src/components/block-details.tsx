@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { explorerAccountHref } from "@/lib/explorer-href";
+import { explorerAccountHref, explorerPathHref } from "@/lib/explorer-href";
 import type { Block } from "@/lib/rpc-types";
 import { shortenHash, hexForLink, toPrefixedHex64 } from "@/lib/rpc-types";
 import { CopyButton } from "@/components/copy-button";
@@ -44,7 +44,7 @@ export function BlockDetails({
             <dd className="hash text-[var(--text-secondary)] flex items-center gap-2 flex-wrap">
               {blockHash ? (
                 <>
-                  <Link href={`/block/hash/${blockHash}?network=${network}`} className="text-network-cyan hover:underline">
+                  <Link href={explorerPathHref(`/block/hash/${blockHash}`, network)} className="text-network-cyan hover:underline">
                     {shortenHash(block.hash)}
                   </Link>
                   <CopyButton value={toPrefixedHex64(blockHash)} label="Copy hash" />
@@ -57,7 +57,7 @@ export function BlockDetails({
           <div className="flex flex-wrap gap-x-2">
             <dt className="text-[var(--text-muted)]">Height</dt>
             <dd className="font-mono">
-              <Link href={`/block/${block.header.height}?network=${network}`} className="text-network-cyan hover:underline">
+              <Link href={explorerPathHref(`/block/${block.header.height}`, network)} className="text-network-cyan hover:underline">
                 {block.header.height}
               </Link>
             </dd>
@@ -113,7 +113,7 @@ export function BlockDetails({
             <dt className="text-[var(--text-muted)]">Parent hash</dt>
             <dd className="hash">
               {parentHash ? (
-                <Link href={`/block/hash/${parentHash}?network=${network}`} className="text-network-cyan hover:underline">
+                <Link href={explorerPathHref(`/block/hash/${parentHash}`, network)} className="text-network-cyan hover:underline">
                   {block.header.parent_hash}
                 </Link>
               ) : (

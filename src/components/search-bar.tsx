@@ -5,7 +5,7 @@ import { useCallback, useId, useState } from "react";
 import { useNetwork } from "@/context/network-context";
 import { fetchBlockByHash, fetchTransactionReceipt } from "@/lib/rpc-methods";
 import { getFriendlyRpcErrorMessage } from "@/lib/rpc-status";
-import { explorerAssetHref } from "@/lib/explorer-href";
+import { explorerAssetHref, explorerPathHref } from "@/lib/explorer-href";
 import { isHex64, normalizeHex64, type NetworkId } from "@/lib/rpc-types";
 import { looksLikeBoingName, nameHref, normalizeBoingName } from "@/lib/boing-names";
 
@@ -51,7 +51,7 @@ export function SearchBar({ layout = "inline", className = "max-w-lg", size = "m
         setError("Block height is out of range.");
         return;
       }
-      router.push(`/block/${height}?network=${network}`);
+      router.push(explorerPathHref(`/block/${height}`, network));
       return;
     }
     if (isHex64(q)) {
@@ -63,11 +63,11 @@ export function SearchBar({ layout = "inline", className = "max-w-lg", size = "m
           fetchBlockByHash(network as NetworkId, hex, false, false),
         ]);
         if (txSettled.status === "fulfilled" && txSettled.value) {
-          router.push(`/tx/${hex}?network=${network}`);
+          router.push(explorerPathHref(`/tx/${hex}`, network));
           return;
         }
         if (blockSettled.status === "fulfilled" && blockSettled.value) {
-          router.push(`/block/hash/${hex}?network=${network}`);
+          router.push(explorerPathHref(`/block/hash/${hex}`, network));
           return;
         }
         if (txSettled.status === "rejected" && blockSettled.status === "rejected") {

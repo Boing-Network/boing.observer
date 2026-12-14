@@ -8,7 +8,7 @@ import { fetchBlockByHeight, fetchChainHeight, fetchTransactionReceipt, restoreB
 import { analyzeMissingReceipt, describeMissingReceipt } from "@/lib/receipt-retention";
 import { useNodeProtocolInfo } from "@/hooks/use-node-protocol-info";
 import type { Block, BlockTransaction, TransactionReceipt } from "@/lib/rpc-types";
-import { explorerAssetHref } from "@/lib/explorer-href";
+import { explorerAssetHref, explorerPathHref } from "@/lib/explorer-href";
 import { isHex64, normalizeHex64, toPrefixedHex64 } from "@/lib/rpc-types";
 import { getFriendlyRpcErrorMessage } from "@/lib/rpc-status";
 import { useNativeUnitConfig } from "@/hooks/use-native-unit-config";
@@ -143,7 +143,7 @@ export default function TransactionByIdPage() {
           <p className="text-sm text-[var(--text-secondary)]">
             Included in{" "}
             <Link
-              href={`/block/${height}?network=${network}#tx-${txIndex ?? 0}`}
+              href={explorerPathHref(`/block/${height}#tx-${txIndex ?? 0}`, network)}
               className="font-medium text-network-cyan hover:underline"
             >
               block #{height}
@@ -171,7 +171,7 @@ export default function TransactionByIdPage() {
         <div className="space-y-2 text-[var(--text-muted)]" data-testid="missing-receipt">
           <p>
             No receipt for this id. Try{" "}
-            <Link href={`/block/hash/${txId}?network=${network}`} className="text-network-cyan hover:underline">
+            <Link href={explorerPathHref(`/block/hash/${txId}`, network)} className="text-network-cyan hover:underline">
               block
             </Link>
             {" or "}
@@ -196,7 +196,7 @@ export default function TransactionByIdPage() {
       {!loading && !error && receipt != null && block === null && height != null ? (
         <p className="text-[var(--text-muted)]">
           Block #{height} not returned —{" "}
-          <Link href={`/block/${height}?network=${network}`} className="text-network-cyan hover:underline">
+          <Link href={explorerPathHref(`/block/${height}`, network)} className="text-network-cyan hover:underline">
             retry
           </Link>
           .

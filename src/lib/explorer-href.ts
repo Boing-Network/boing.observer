@@ -1,8 +1,17 @@
 import { normalizeHex64 } from "./rpc-types";
 
+/**
+ * Appends `?network=` only for non-default networks. Testnet is the default (see `resolveInitialNetwork`), so
+ * testnet links stay clean: every page's canonical URL drops the query, and emitting `?network=testnet` on
+ * every internal link made Google crawl thousands of duplicate URLs ("Alternate page with proper canonical tag").
+ */
 function withNetwork(path: string, network: string): string {
-  const sep = path.includes("?") ? "&" : "?";
-  return `${path}${sep}network=${encodeURIComponent(network)}`;
+  if (network !== "mainnet") return path;
+  const hashAt = path.indexOf("#");
+  const base = hashAt >= 0 ? path.slice(0, hashAt) : path;
+  const hash = hashAt >= 0 ? path.slice(hashAt) : "";
+  const sep = base.includes("?") ? "&" : "?";
+  return `${base}${sep}network=${encodeURIComponent(network)}${hash}`;
 }
 
 /**
@@ -11,7 +20,7 @@ function withNetwork(path: string, network: string): string {
  */
 export function explorerPathHref(path: string, network: string): string {
   const clean = path.startsWith("/") ? path : `/${path}`;
-  return network === "mainnet" ? withNetwork(clean, "mainnet") : clean;
+  return withNetwork(clean, network);
 }
 
 /** Primary explorer URL for any 32-byte on-chain address (EOA, contract, token, NFT). */
@@ -60,10 +69,11 @@ export function explorerTxHref(txIdHex64: string, network: string): string {
 
 /** Block by height, optionally scrolled to a transaction slot. */
 export function explorerBlockHeightHref(height: number, network: string, txIndex?: number): string {
-  const path = withNetwork(`/block/${height}`, network);
-  return typeof txIndex === "number" && Number.isInteger(txIndex) && txIndex >= 0
-    ? `${path}#tx-${txIndex}`
-    : path;
+  const path = `/block/${height}`;
+  return withNetwork(
+    typeof txIndex === "number" && Number.isInteger(txIndex) && txIndex >= 0 ? `${path}#tx-${txIndex}` : path,
+    network,
+  );
 }
 
 /** Block by header hash. */

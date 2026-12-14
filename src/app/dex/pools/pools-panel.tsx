@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useNetwork } from "@/context/network-context";
-import { explorerAssetHref } from "@/lib/explorer-href";
+import { explorerAssetHref, explorerPathHref } from "@/lib/explorer-href";
 import { shortenHash, normalizeHex64 } from "@/lib/rpc-types";
 import { readJsonSafe } from "@/lib/safe-json";
 import { NATIVE_DEX_DIRECTORY_R2_HANDOFF_DOC_URL, QA_RPC_TWO_SURFACES_DOC_URL } from "@/lib/constants";
@@ -151,7 +151,7 @@ export function PoolsPanel() {
               <div className="flex flex-wrap gap-x-2">
                 <dt className="text-[var(--text-muted)]">Head height</dt>
                 <dd className="font-mono">
-                  <Link href={`/block/${data.headHeight}?network=${encodeURIComponent(network)}`} className="text-network-cyan hover:underline">
+                  <Link href={explorerPathHref(`/block/${data.headHeight}`, network)} className="text-network-cyan hover:underline">
                     #{data.headHeight}
                   </Link>
                 </dd>

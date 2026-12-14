@@ -12,9 +12,9 @@ describe("csp", () => {
     expect(parseCspMode("off")).toBe("off");
     expect(parseCspMode("NONCE-ENFORCE")).toBe("nonce-enforce");
   });
-  it("generates distinct base64 nonces", () => {
+  it("generates distinct 128-bit hex nonces with no '/' for crawlers to mistake for a path", () => {
     const a = generateNonce();
-    expect(a).toMatch(/^[A-Za-z0-9+/]+=*$/);
+    expect(a).toMatch(/^[0-9a-f]{32}$/);
     expect(generateNonce()).not.toBe(a);
   });
   it("builds a nonce + strict-dynamic policy without unsafe-inline scripts", () => {

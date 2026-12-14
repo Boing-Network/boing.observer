@@ -21,12 +21,17 @@ export function parseCspMode(v: string | undefined): CspMode {
   return "nonce-enforce"; // default, including unset and unrecognised values (fail closed, not open)
 }
 
+/**
+ * 128-bit nonce as lowercase hex. Not base64: the nonce is embedded in the page's inline scripts, and a base64
+ * value such as `r++Tz/CTVzv2qjnk6jw0g==` contains `/`, so Googlebot read it as a relative link and crawled
+ * hundreds of nonexistent paths (Search Console "Not found (404)"). Hex is valid CSP nonce syntax.
+ */
 export function generateNonce(): string {
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
   let s = "";
-  for (const b of bytes) s += String.fromCharCode(b);
-  return btoa(s);
+  for (const b of bytes) s += b.toString(16).padStart(2, "0");
+  return s;
 }
 
 /** Directives shared by every mode. NFT media/images may come from any https host; RPC goes via /api/rpc. */

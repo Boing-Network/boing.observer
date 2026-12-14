@@ -308,12 +308,12 @@ function AddressExplorerViewContent({
           {!profileLoading && inDexUniverse && (
             <span className="inline-flex flex-wrap items-center gap-2 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-200">
               In DEX universe
-              <Link href={`/dex/tokens?network=${encodeURIComponent(network)}`} className="text-network-cyan hover:underline">
+              <Link href={explorerPathHref(`/dex/tokens`, network)} className="text-network-cyan hover:underline">
                 Token directory
               </Link>
               <span className="text-[var(--text-muted)]">·</span>
               <Link
-                href={`/dex/pools?network=${encodeURIComponent(network)}#rpc-dex-pools`}
+                href={explorerPathHref(`/dex/pools#rpc-dex-pools`, network)}
                 className="text-network-cyan hover:underline"
               >
                 RPC pools

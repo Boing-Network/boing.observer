@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useNetwork } from "@/context/network-context";
-import { explorerAssetHref } from "@/lib/explorer-href";
+import { explorerAssetHref, explorerPathHref } from "@/lib/explorer-href";
 import { shortenHash, normalizeHex64 } from "@/lib/rpc-types";
 import { readJsonSafe } from "@/lib/safe-json";
 import { formatTokenDecimals } from "@/lib/format-amount";
@@ -247,7 +247,7 @@ export function DexRpcPoolsSection() {
                     </p>
                     <p className="mt-2 text-xs text-[var(--text-muted)]">
                       Confirm pool registration on this chain, or browse deploy-derived assets on the{" "}
-                      <Link href={`/tokens?network=${encodeURIComponent(network)}`} className="text-network-cyan hover:underline">
+                      <Link href={explorerPathHref(`/tokens`, network)} className="text-network-cyan hover:underline">
                         token index
                       </Link>
                       .

@@ -4,6 +4,7 @@
  */
 import { getRpcBaseUrl, rpcCall } from "./rpc-client";
 import type { NetworkId } from "./rpc-methods";
+import { explorerPathHref } from "@/lib/explorer-href";
 
 export const NAME_SUFFIX = ".boing";
 
@@ -87,7 +88,7 @@ export function boingNameRentPerYear(label: string): number {
 }
 
 export function nameHref(label: string, network: string): string {
-  return `/name/${encodeURIComponent(label)}?network=${encodeURIComponent(network)}`;
+  return explorerPathHref(`/name/${encodeURIComponent(label)}`, network);
 }
 
 /** Rough wall-clock estimate of `blocks` ahead (2 s blocks, when the chain is busy). */

@@ -12,6 +12,7 @@ import {
   explorerAccountHref,
   explorerAssetHref,
   explorerNftItemHref,
+  explorerPathHref,
 } from "@/lib/explorer-href";
 import { parseAssetDisplayMetadata } from "@/lib/extract-media-url";
 import { getFriendlyRpcErrorMessage } from "@/lib/rpc-status";
@@ -129,8 +130,8 @@ export function NftItemExplorerView() {
     <div className="mx-auto max-w-4xl space-y-6 px-4 py-8 sm:px-6">
       <ExplorerCrumbs
         items={[
-          { label: "Home", href: `/?network=${encodeURIComponent(network)}` },
-          { label: "Tokens", href: `/tokens?network=${encodeURIComponent(network)}` },
+          { label: "Home", href: explorerPathHref(`/`, network) },
+          { label: "Tokens", href: explorerPathHref(`/tokens`, network) },
           {
             label: "Collection",
             href: isHex64(collection) ? explorerAssetHref(collection, network) : undefined,

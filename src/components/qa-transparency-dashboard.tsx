@@ -544,7 +544,7 @@ export function QaTransparencyDashboard() {
                       <span className="text-xs font-medium text-[var(--text-muted)]">Transaction</span>
                       {txPath ? (
                         <Link
-                          href={`/tx/${txPath}?network=${network}`}
+                          href={explorerPathHref(`/tx/${txPath}`, network)}
                           className="hash text-xs text-network-cyan hover:underline break-all"
                         >
                           {shortenHash(row.tx_hash, 12, 10)}
@@ -631,7 +631,7 @@ export function QaTransparencyDashboard() {
                           <div className="flex flex-wrap items-center gap-2">
                             {txPath ? (
                               <Link
-                                href={`/tx/${txPath}?network=${network}`}
+                                href={explorerPathHref(`/tx/${txPath}`, network)}
                                 className="hash text-xs text-network-cyan hover:underline break-all"
                               >
                                 {shortenHash(row.tx_hash, 12, 10)}

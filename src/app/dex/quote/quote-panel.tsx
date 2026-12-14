@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useNetwork } from "@/context/network-context";
-import { explorerAssetHref } from "@/lib/explorer-href";
+import { explorerAssetHref, explorerPathHref } from "@/lib/explorer-href";
 import { readJsonSafe } from "@/lib/safe-json";
 import { shortenHash } from "@/lib/rpc-types";
 
@@ -172,7 +172,7 @@ export function QuotePanel() {
             <h2 className="font-display text-lg font-semibold text-[var(--text-primary)]">Result</h2>
             <p className="text-[var(--text-muted)]">
               Head{" "}
-              <Link href={`/block/${result.headHeight}?network=${encodeURIComponent(network)}`} className="text-network-cyan hover:underline">
+              <Link href={explorerPathHref(`/block/${result.headHeight}`, network)} className="text-network-cyan hover:underline">
                 #{result.headHeight}
               </Link>{" "}
               · venues hydrated {result.venueCount} · log mode {result.logsMode}
