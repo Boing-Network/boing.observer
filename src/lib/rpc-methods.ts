@@ -21,6 +21,8 @@ import { normalizeHex64 } from "./rpc-types";
 import { cachedRpc, getCachedRpcPromise, setCachedRpcValue } from "./rpc-cache";
 import { normalizeBlock } from "./block-normalize";
 import { getTxPayloadInner, getTxPayloadKind } from "./tx-payload";
+import { parseGetMultisig, type GetMultisigResult } from "./multisig";
+import { toRpcErrorLike } from "./rpc-error";
 
 export type NetworkId = "testnet" | "mainnet";
 
@@ -180,6 +182,26 @@ export async function fetchAccount(
   return cachedRpc(`${base}:boing_getAccount:${id}`, 10_000, () =>
     rpcCall<Account>(network, base, "boing_getAccount", [id])
   );
+}
+
+/**
+ * Native multisig at `hexAccountId` (`boing_getMultisig`, all proposals). `null` when the node predates the method.
+ * `multisig` is `null` in the result when the account is not a multisig.
+ */
+export async function fetchMultisig(network: NetworkId, hexAccountId: string): Promise<GetMultisigResult | null> {
+  const hex = normalizeHex64(hexAccountId.trim());
+  if (!hex) return null;
+  const base = getRpcBaseUrl(network);
+  try {
+    const raw = await cachedRpc(`${base}:boing_getMultisig:${hex}`, 10_000, () =>
+      rpcCall<unknown>(network, base, "boing_getMultisig", [`0x${hex}`, { proposals: "all" }])
+    );
+    return parseGetMultisig(raw);
+  } catch (e) {
+    const like = toRpcErrorLike(e);
+    if (like?.code === -32601 || /method not found/i.test(like?.message ?? "")) return null;
+    throw e;
+  }
 }
 
 export interface QaCheckResult {

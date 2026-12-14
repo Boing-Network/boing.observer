@@ -4,7 +4,13 @@
  * A record counts as "Published by deployer" only when:
  *  1. the registry claimer is provably the contract's deployer (deploy tx found in history, or the address is
  *     BLAKE3(claimer || nonce_le) for some nonce below the claimer's current nonce), and
- *  2. BLAKE3 of the bytes served at the recorded URI equals the recorded hash.
+ *  2. BLAKE3 of the bytes served at the recorded URI equals the recorded hash, and
+ *  3. the record is in interface registry **v2** (hashed keys).
+ *
+ * Registry v1 keys record fields as `contract ^ MASK(field)` with masks that differ only in their last byte, so anyone
+ * who claims a neighbouring account can overwrite a contract's interface hash and URI while its claimer and
+ * publisher still show the deployer (boing.network security review 2026-12). v1 records are therefore shown as
+ * unverified; deployers republish in v2 (live from testnet block 260,000).
  */
 import { blake3 } from "@noble/hashes/blake3";
 import type { AbiParamType, ContractFunction } from "./contract-interfaces";
@@ -13,6 +19,10 @@ type Rpc = <T>(method: string, params: unknown[]) => Promise<T>;
 
 /** Public testnet interface registry (CREATE2 from the canonical DEX deployer). */
 export const TESTNET_INTERFACE_REGISTRY = "bd7373b6a3830768b2cea3768bedc737b43d1f981123c83e7f0d75ebb310fb6c";
+/** Public testnet interface registry v2 (same deployer, salt BOING_INTERFACE_REGISTRY_V2; hashed keys). */
+export const TESTNET_INTERFACE_REGISTRY_V2 = "5e01ba7fd62d5470b0ddb7a27347e3e8ee8db87ceabc2e9211a7de73b74baed5";
+/** v1 records can be overwritten by third parties; never treat them as verified. */
+export const TRUST_LEGACY_INTERFACE_REGISTRY = false;
 export const INTERFACE_REGISTRY_MAX_URI_BYTES = 192;
 const MAX_JSON_BYTES = 128 * 1024;
 const MAX_NONCE_SCAN = 200_000;
@@ -51,6 +61,27 @@ export function fieldKey(address64: string, field: number): string {
   m[31] = field;
   return xorKey(address64, m);
 }
+
+export type RegistryLayout = "v1" | "v2";
+const CLAIMER_TAG_V2 = asciiWord("BOING_IFACE_CLAIMER_V2");
+const FIELD_TAG_V2 = asciiWord("BOING_IFACE_FIELD_V2");
+
+function hashedKey(tag: Uint8Array, address64: string): string {
+  const pre = new Uint8Array(64);
+  pre.set(tag, 0);
+  pre.set(hexToBytes(address64), 32);
+  return bytesToHex(blake3(pre));
+}
+/** Registry v2 claimer slot: BLAKE3(pad32("BOING_IFACE_CLAIMER_V2") || contract). */
+export const claimerKeyV2 = (address64: string) => hashedKey(CLAIMER_TAG_V2, address64);
+/** Registry v2 field slot: BLAKE3((pad32("BOING_IFACE_FIELD_V2") with byte 31 = field) || contract). */
+export function fieldKeyV2(address64: string, field: number): string {
+  const t = FIELD_TAG_V2.slice();
+  t[31] = field;
+  return hashedKey(t, address64);
+}
+const fieldKeyV1 = fieldKey;
+const claimerKeyV1 = claimerKey;
 
 /** Storage key of word `index` of blob `id` by `writer`: writer ^ TAG ^ (id << 32) ^ index. */
 export function blobKey(writer64: string, id: bigint, index: number): string {
@@ -112,7 +143,14 @@ export async function readInterfaceBlob(rpc: Rpc, uri: string, store64: string =
 
 export type RegistryRecord = { claimer: string; publisher: string; interfaceHash: string; uri: string };
 
-export async function readRegistryRecord(rpc: Rpc, registry64: string, address64: string): Promise<RegistryRecord | null> {
+export async function readRegistryRecord(
+  rpc: Rpc,
+  registry64: string,
+  address64: string,
+  layout: RegistryLayout = "v1",
+): Promise<RegistryRecord | null> {
+  const fieldKey = layout === "v2" ? fieldKeyV2 : fieldKeyV1;
+  const claimerKey = layout === "v2" ? claimerKeyV2 : claimerKeyV1;
   const read = async (key: string) => {
     const r = await rpc<{ value?: string }>("boing_getContractStorage", [`0x${registry64}`, `0x${key}`]);
     return h64(r?.value).padStart(64, "0");
@@ -192,6 +230,8 @@ export function parsePublishedDoc(text: string): PublishedDoc {
 
 export type PublishedInterface = {
   registry: string;
+  /** Registry version the record was read from. */
+  layout: RegistryLayout;
   claimer: string;
   publisher: string;
   interfaceHash: string;
@@ -334,12 +374,36 @@ const defaultFetcher: Fetcher = async (url) => {
 export async function resolvePublishedInterface(
   rpc: Rpc,
   address64: string,
-  opts: { registry64?: string; blobStore64?: string; knownDeployer?: string | null; fetcher?: Fetcher } = {},
+  opts: {
+    registry64?: string;
+    registryV2_64?: string | null;
+    blobStore64?: string;
+    knownDeployer?: string | null;
+    fetcher?: Fetcher;
+  } = {},
 ): Promise<PublishedInterface | null> {
-  const registry = h64(opts.registry64 ?? TESTNET_INTERFACE_REGISTRY);
-  const rec = await readRegistryRecord(rpc, registry, h64(address64));
+  // Prefer registry v2; fall back to the legacy v1 record (shown, but never verified).
+  const v2 = opts.registryV2_64 === null ? "" : h64(opts.registryV2_64 ?? TESTNET_INTERFACE_REGISTRY_V2);
+  let registry = v2;
+  let layout: RegistryLayout = "v2";
+  let rec = v2 ? await readRegistryRecord(rpc, v2, h64(address64), "v2").catch(() => null) : null;
+  if (!rec) {
+    registry = h64(opts.registry64 ?? TESTNET_INTERFACE_REGISTRY);
+    layout = "v1";
+    rec = await readRegistryRecord(rpc, registry, h64(address64), "v1");
+  }
   if (!rec) return null;
-  const base = { registry, ...rec };
+  const base = { registry, layout, ...rec };
+  if (layout === "v1" && !TRUST_LEGACY_INTERFACE_REGISTRY) {
+    return {
+      ...base,
+      verified: false,
+      deployerVerified: false,
+      hashVerified: false,
+      problem:
+        "Published in interface registry v1, whose records others can overwrite; not trusted. The deployer can republish in registry v2.",
+    };
+  }
   const known = h64(opts.knownDeployer ?? "");
   const deployerVerified = (known !== "" && known === rec.claimer) || (await isNonceDeployOf(rpc, rec.claimer, address64));
   if (!deployerVerified) {

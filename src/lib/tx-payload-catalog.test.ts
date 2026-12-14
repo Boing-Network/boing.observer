@@ -11,6 +11,7 @@ import {
   listPayloadCatalog,
   PAYLOAD_VARIANT_LABELS,
   PAYLOAD_VARIANT_TO_KIND,
+  PAYLOAD_VARIANTS,
   resolveTaggedPayloadKind,
 } from "./tx-payload-catalog";
 
@@ -20,8 +21,10 @@ const TARGET = "d692627aae0123456789abcdef0123456789abcdef0123456789abcd3635237"
 describe("SDK payload catalog coverage", () => {
   it("lists every PayloadVariant with a human-readable label and display kind", () => {
     const catalog = listPayloadCatalog();
-    const names = Object.keys(PayloadVariant) as Array<keyof typeof PayloadVariant>;
+    const names = Object.keys(PAYLOAD_VARIANTS) as Array<keyof typeof PAYLOAD_VARIANTS>;
     expect(catalog).toHaveLength(names.length);
+    // Every published SDK variant is covered (the catalog may add newer wire variants ahead of an SDK release).
+    for (const sdkName of Object.keys(PayloadVariant)) expect(names).toContain(sdkName);
     expect(catalog.map((e) => e.index)).toEqual([...catalog.map((e) => e.index)].sort((a, b) => a - b));
 
     for (const name of names) {

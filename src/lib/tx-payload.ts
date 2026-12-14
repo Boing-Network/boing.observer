@@ -1,4 +1,5 @@
 import { compactBoingAt, formatBoingAt } from "./native-unit";
+import { normalizeMultisigAction } from "./multisig";
 /**
  * Infer transaction payload type from payload object for display.
  * Tagged shapes come from serde externally tagged enums (RPC); flat shapes are
@@ -263,6 +264,24 @@ export function getTxPayloadSummary(payload: unknown, height?: number | null, ne
     case "GrantBlobDownload":
     case "RevokeBlobDownload":
       return `${payloadKindLabel(kind).toLowerCase()} · ${formatShortAddr(p.blob_id ?? p.blobId)} → ${formatShortAddr(p.grantee)}`;
+    case "MultisigCreate": {
+      const n = Array.isArray(p.owners) ? p.owners.length : 0;
+      return `create ${String(p.threshold ?? "?")}-of-${n} multisig`;
+    }
+    case "MultisigPropose": {
+      const a = normalizeMultisigAction(p.action);
+      const what =
+        a.type === "transfer"
+          ? `send ${boing(a.amount)} → ${formatShortAddr(a.to)}`
+          : a.type === "set_owners"
+            ? `owners → ${a.threshold} of ${a.owners.length}`
+            : "action";
+      return `multisig ${formatShortAddr(p.multisig)} · propose ${what}`;
+    }
+    case "MultisigApprove":
+      return `multisig ${formatShortAddr(p.multisig)} · approve #${String(p.proposal_id ?? "?")}`;
+    case "BridgeSetAttestor":
+      return `bridge attestor key → ${formatShortAddr(p.attestor)}`;
     case "SubmitSlashAppeal":
       return `slash appeal · id ${String(p.slash_id ?? p.slashId ?? "")}`;
     case "ResolveSlashAppeal":

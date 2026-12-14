@@ -34,6 +34,8 @@ export const ALLOWED_RPC_METHODS: ReadonlySet<string> = new Set([
   "boing_simulateContractCall",
   // Media blob metadata (bytes stay on gated /api/blob/download - not this proxy)
   "boing_getBlobMeta",
+  // Native multisig config + proposals (read-only; bounded scan on the node)
+  "boing_getMultisig",
 ]);
 
 /** Methods that are too heavy or side-effecting to multiply inside a JSON-RPC batch. */
@@ -41,6 +43,8 @@ export const BATCH_DISALLOWED_METHODS: ReadonlySet<string> = new Set([
   "boing_faucetRequest",
   "boing_qaCheck",
   "boing_simulateContractCall",
+  // Scans up to 4,096 proposals per call: one per request, not 32 in a batch.
+  "boing_getMultisig",
 ]);
 
 /** Matches upstream gateway (`workers/public-rpc-gateway/src/methodPolicy.generated.ts`). */

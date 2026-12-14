@@ -340,6 +340,14 @@ function SignedPayloadHeadlineRich({
     case "VestingCreate":
     case "VestingClaim":
       return <>You signed a {payloadKindLabel(kind).toLowerCase()}.</>;
+    case "MultisigCreate":
+      return <>You created a multisig: a shared account that moves funds only when enough owners approve.</>;
+    case "MultisigPropose":
+      return <>You proposed a multisig action. It counts as your approval; other owners still need to approve.</>;
+    case "MultisigApprove":
+      return <>You approved a multisig proposal. If it reached the threshold, the action ran in this transaction.</>;
+    case "BridgeSetAttestor":
+      return <>You set the key that signs your Base bridge claims, so your validator key no longer has to sit on the relayer.</>;
     case "Unknown":
       return null;
     default: {
@@ -940,7 +948,12 @@ export function TransactionInsight({
   const summary = getTxPayloadSummary(tx.payload, txHeight, network);
   const sender = hexForLink(tx.sender);
   const payloadInner = getTxPayloadInner(tx.payload);
-  const detailLines = buildPayloadDetailLines(tx.payload, txHeight, network);
+  const detailLines = buildPayloadDetailLines(tx.payload, txHeight, network, {
+    sender: tx.sender,
+    nonce: tx.nonce,
+    returnData: receipt?.return_data,
+    success: receipt?.success ?? null,
+  });
   const txFailed = receipt?.success === false;
   const decoded = useTxDescription(tx, receipt, network);
   const txFeeBase = failedTxFeeBaseUnits(receipt, txHeight, network);

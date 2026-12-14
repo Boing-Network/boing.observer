@@ -6,8 +6,21 @@
 import { PayloadVariant } from "@boing-network/boing-sdk";
 import type { TxPayloadKind } from "./rpc-types";
 
-/** SDK discriminant names — source of truth for the wire catalog. */
-export type PayloadVariantName = keyof typeof PayloadVariant;
+/**
+ * Wire variants: every SDK `PayloadVariant`, plus native multisig (46-48) and `BridgeSetAttestor` (50), which are on boing.network `main`
+ * (`boing-sdk` `PayloadVariant.MultisigCreate` etc.) but not yet in the published npm SDK. The spread keeps the
+ * SDK values authoritative once a release includes them.
+ */
+export const PAYLOAD_VARIANTS = {
+  MultisigCreate: 46,
+  MultisigPropose: 47,
+  MultisigApprove: 48,
+  BridgeSetAttestor: 50,
+  ...PayloadVariant,
+} as const;
+
+/** Discriminant names — source of truth for the wire catalog. */
+export type PayloadVariantName = keyof typeof PAYLOAD_VARIANTS;
 
 /**
  * Display kind for a SDK variant. `ContractCallWithValue` folds into `ContractCall`
@@ -63,6 +76,10 @@ export const PAYLOAD_VARIANT_LABELS: Record<PayloadVariantName, string> = {
   ReportEquivocationV2: "Report equivocation (v2)",
   VestingCreate: "Create vesting schedule",
   VestingClaim: "Claim vested funds",
+  MultisigCreate: "Create multisig",
+  MultisigPropose: "Multisig proposal",
+  MultisigApprove: "Multisig approval",
+  BridgeSetAttestor: "Set bridge attestor key",
 };
 
 /** Variants that are wire-defined but not yet consensus-admitted (or rarely seen). */
@@ -77,7 +94,7 @@ function displayKindForVariant(name: PayloadVariantName): CatalogDisplayKind {
 
 /** Every SDK `PayloadVariant` key → explorer display kind. */
 export const PAYLOAD_VARIANT_TO_KIND: Record<PayloadVariantName, CatalogDisplayKind> = Object.fromEntries(
-  (Object.keys(PayloadVariant) as PayloadVariantName[]).map((name) => [name, displayKindForVariant(name)]),
+  (Object.keys(PAYLOAD_VARIANTS) as PayloadVariantName[]).map((name) => [name, displayKindForVariant(name)]),
 ) as Record<PayloadVariantName, CatalogDisplayKind>;
 
 function snakeCase(pascal: string): string {
@@ -90,7 +107,7 @@ function snakeCase(pascal: string): string {
 /** Tagged JSON keys (PascalCase + snake_case) → display kind. Built from SDK catalog. */
 export const TAGGED_PAYLOAD_KIND_BY_KEY: Record<string, CatalogDisplayKind> = (() => {
   const out: Record<string, CatalogDisplayKind> = {};
-  for (const name of Object.keys(PayloadVariant) as PayloadVariantName[]) {
+  for (const name of Object.keys(PAYLOAD_VARIANTS) as PayloadVariantName[]) {
     const kind = PAYLOAD_VARIANT_TO_KIND[name];
     out[name] = kind;
     out[snakeCase(name)] = kind;
@@ -128,10 +145,10 @@ export function listPayloadCatalog(): Array<{
   displayKind: CatalogDisplayKind;
   reserved: boolean;
 }> {
-  return (Object.keys(PayloadVariant) as PayloadVariantName[])
+  return (Object.keys(PAYLOAD_VARIANTS) as PayloadVariantName[])
     .map((name) => ({
       name,
-      index: PayloadVariant[name],
+      index: PAYLOAD_VARIANTS[name],
       label: PAYLOAD_VARIANT_LABELS[name],
       displayKind: PAYLOAD_VARIANT_TO_KIND[name],
       reserved: PAYLOAD_VARIANT_RESERVED.has(name),
