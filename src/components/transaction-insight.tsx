@@ -346,6 +346,8 @@ function SignedPayloadHeadlineRich({
       return <>You proposed a multisig action. It counts as your approval; other owners still need to approve.</>;
     case "MultisigApprove":
       return <>You approved a multisig proposal. If it reached the threshold, the action ran in this transaction.</>;
+    case "BridgeSetAttestor":
+      return <>You set the key that signs your Base bridge claims, so your validator key no longer has to sit on the relayer.</>;
     case "Unknown":
       return null;
     default: {

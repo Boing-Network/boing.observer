@@ -7,7 +7,7 @@ import { PayloadVariant } from "@boing-network/boing-sdk";
 import type { TxPayloadKind } from "./rpc-types";
 
 /**
- * Wire variants: every SDK `PayloadVariant`, plus native multisig (46-48), which is on boing.network `main`
+ * Wire variants: every SDK `PayloadVariant`, plus native multisig (46-48) and `BridgeSetAttestor` (50), which are on boing.network `main`
  * (`boing-sdk` `PayloadVariant.MultisigCreate` etc.) but not yet in the published npm SDK. The spread keeps the
  * SDK values authoritative once a release includes them.
  */
@@ -15,6 +15,7 @@ export const PAYLOAD_VARIANTS = {
   MultisigCreate: 46,
   MultisigPropose: 47,
   MultisigApprove: 48,
+  BridgeSetAttestor: 50,
   ...PayloadVariant,
 } as const;
 
@@ -78,6 +79,7 @@ export const PAYLOAD_VARIANT_LABELS: Record<PayloadVariantName, string> = {
   MultisigCreate: "Create multisig",
   MultisigPropose: "Multisig proposal",
   MultisigApprove: "Multisig approval",
+  BridgeSetAttestor: "Set bridge attestor key",
 };
 
 /** Variants that are wire-defined but not yet consensus-admitted (or rarely seen). */

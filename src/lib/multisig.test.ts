@@ -51,14 +51,25 @@ describe("native multisig payloads", () => {
   });
 
   it("decodes MultisigApprove and says when it executed", () => {
-    const payload = { MultisigApprove: { multisig: `0x${h(3)}`, proposal_id: 2 } };
+    const payload = { MultisigApprove: { multisig: `0x${h(3)}`, proposal_id: 2, action_hash: `0x${h(6)}` } };
     expect(getTxPayloadSummary(payload)).toMatch(/approve #2/);
+    expect(buildPayloadDetailLines(payload).find((l) => l.label === "Action hash")).toBeDefined();
+    // Blocks from before node v0.1.36 have no action hash.
+    expect(buildPayloadDetailLines({ MultisigApprove: { multisig: `0x${h(3)}`, proposal_id: 2 } }).find((l) => l.label === "Action hash")).toBeUndefined();
     expect(buildPayloadDetailLines(payload, 1, "testnet", { returnData: "0x01", success: true }).find((l) => l.label === "Result")?.value).toMatch(
       /action ran/,
     );
     expect(buildPayloadDetailLines(payload, 1, "testnet", { returnData: "0x00", success: true }).find((l) => l.label === "Result")?.value).toMatch(
       /more needed/,
     );
+  });
+
+  it("decodes BridgeSetAttestor (payload 50)", () => {
+    expect(resolveTaggedPayloadKind("bridge_set_attestor")).toBe("BridgeSetAttestor");
+    const payload = { BridgeSetAttestor: { attestor: `0x${h(7)}` } };
+    expect(getTxPayloadKind(payload)).toBe("BridgeSetAttestor");
+    expect(getTxPayloadSummary(payload)).toMatch(/bridge attestor key/);
+    expect(buildPayloadDetailLines(payload).find((l) => l.label === "Attestor key")?.accountHex64).toBe(h(7));
   });
 
   it("normalizes actions from block, index and RPC JSON", () => {

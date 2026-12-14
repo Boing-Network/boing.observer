@@ -360,10 +360,18 @@ export function buildPayloadDetailLines(
       const ms = hexForLink(p.multisig);
       lines.push({ label: "Multisig", value: shortenHash(ms) || "—", accountHex64: ms || undefined });
       lines.push({ label: "Proposal", value: `#${String(p.proposal_id ?? "?")}` });
+      const ah = hexForLink(p.action_hash);
+      if (ah) lines.push({ label: "Action hash", value: shortenHash(ah) });
       const rd = hexForLink(ctx?.returnData);
       if (ctx?.success !== false && (rd === "01" || rd === "00")) {
         lines.push({ label: "Result", value: rd === "01" ? "Threshold reached: the action ran in this transaction" : "Approval recorded (more needed)" });
       }
+      return lines;
+    }
+    case "BridgeSetAttestor": {
+      const key = hexForLink(p.attestor);
+      lines.push({ label: "Attestor key", value: shortenHash(key) || "—", accountHex64: key || undefined });
+      lines.push({ label: "Note", value: "Base bridge claims from this validator are now checked against this key instead of its consensus key" });
       return lines;
     }
     case "SubmitSlashAppeal":
@@ -412,6 +420,7 @@ export function kindBadgeTone(kind: TxPayloadKind): string {
     case "Batch":
     case "BridgeLockToBase":
     case "BridgeClaimFromBase":
+    case "BridgeSetAttestor":
       return "border-amber-500/40 bg-amber-500/10 text-amber-200";
     case "ContractDeploy":
     case "ContractDeployWithPurpose":
