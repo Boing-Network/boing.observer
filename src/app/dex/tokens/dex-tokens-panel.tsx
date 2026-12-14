@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useNetwork } from "@/context/network-context";
-import { explorerAssetHref, explorerBlockHeightHref } from "@/lib/explorer-href";
+import { explorerAssetHref, explorerBlockHeightHref, explorerPathHref } from "@/lib/explorer-href";
 import { formatAssetDisplayLabel, parseAssetDisplayMetadata } from "@/lib/extract-media-url";
 import { shortenHash, normalizeHex64 } from "@/lib/rpc-types";
 import { readJsonSafe } from "@/lib/safe-json";
@@ -375,7 +375,7 @@ export function DexTokensPanel() {
                     </p>
                     <p className="mt-2 text-xs text-[var(--text-muted)]">
                       Deployed assets from receipts (even before DEX listing) appear on the{" "}
-                      <Link href={`/tokens?network=${encodeURIComponent(network)}`} className="text-network-cyan hover:underline">
+                      <Link href={explorerPathHref(`/tokens`, network)} className="text-network-cyan hover:underline">
                         token index
                       </Link>
                       . After you add liquidity and register a pair, refresh this directory.

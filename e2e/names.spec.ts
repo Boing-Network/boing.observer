@@ -17,7 +17,7 @@ test.describe("boing names (live testnet)", () => {
     const input = page.getByTestId("explorer-search-input").first();
     await input.fill("DexDeployer.boing");
     await input.press("Enter");
-    await expect(page).toHaveURL(/\/name\/dexdeployer\?network=testnet/);
+    await expect(page).toHaveURL(/\/name\/dexdeployer(?:$|[?#])/);
     await expect(page.getByTestId("name-title")).toHaveText("dexdeployer.boing");
     await expect(page.getByTestId("name-status")).toHaveText("active");
     await expect(page.getByTestId("name-target").locator("a").first()).toHaveAttribute("title", `0x${DEPLOYER}`);

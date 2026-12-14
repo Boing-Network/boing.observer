@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { explorerAccountHref, explorerAssetHref, explorerBlockHeightHref, explorerNftItemHref, explorerTxHref } from "@/lib/explorer-href";
+import { explorerAccountHref, explorerAssetHref, explorerBlockHeightHref, explorerNftItemHref, explorerTxHref, explorerPathHref } from "@/lib/explorer-href";
 import { formatAssetDisplayLabel, parseAssetDisplayMetadata } from "@/lib/extract-media-url";
 import { formatAssetKindLabel, formatPurposeLabel } from "@/lib/asset-kind-label";
 import type { NetworkId } from "@/lib/rpc-types";
@@ -111,7 +111,7 @@ export function AssetMetadataSection({
           ? ` Deploy scan covers the last ${tokenIndexScan.toHeight - tokenIndexScan.fromHeight + 1} blocks at tip.`
           : ""}{" "}
         Browse the{" "}
-        <Link href={`/tokens?network=${encodeURIComponent(network)}`} className="text-network-cyan hover:underline">
+        <Link href={explorerPathHref(`/tokens`, network)} className="text-network-cyan hover:underline">
           token index
         </Link>
         {factory ? (

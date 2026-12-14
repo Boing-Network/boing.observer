@@ -17,7 +17,7 @@ describe("boing names", () => {
   });
   it("rent tiers and helpers", () => {
     expect(["abc", "abcd", "abcde", "abcdef"].map(boingNameRentPerYear)).toEqual([10, 5, 2, 1]);
-    expect(nameHref("alice", "testnet")).toBe("/name/alice?network=testnet");
+    expect(nameHref("alice", "testnet")).toBe("/name/alice");
     expect(blocksToHuman(15_768_000, 15_768_000)).toBe("~1.0 years");
     expect(blocksToHuman(21_600, 15_768_000)).toBe("< 1 day");
     expect(blocksToHuman(86_400, 15_768_000)).toBe("~2 days");
