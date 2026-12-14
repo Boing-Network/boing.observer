@@ -280,6 +280,8 @@ export function getTxPayloadSummary(payload: unknown, height?: number | null, ne
     }
     case "MultisigApprove":
       return `multisig ${formatShortAddr(p.multisig)} · approve #${String(p.proposal_id ?? "?")}`;
+    case "BridgeSetAttestor":
+      return `bridge attestor key → ${formatShortAddr(p.attestor)}`;
     case "SubmitSlashAppeal":
       return `slash appeal · id ${String(p.slash_id ?? p.slashId ?? "")}`;
     case "ResolveSlashAppeal":

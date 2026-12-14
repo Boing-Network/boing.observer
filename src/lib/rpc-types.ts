@@ -92,6 +92,7 @@ export type TxPayloadKind =
   | "MultisigCreate"
   | "MultisigPropose"
   | "MultisigApprove"
+  | "BridgeSetAttestor"
   | "Unknown";
 
 /** Execution outcome when blocks are fetched with `include_receipts: true`. */
