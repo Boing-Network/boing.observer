@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { readTextCapped } from "@/lib/bounded-body";
 import { capStream, safeDownloadContentType } from "@/lib/blob-download-proxy";
-import { HOSTED_TESTNET_RPC_FALLBACKS, getRpcBaseUrl, isMainnetConfigured } from "@/lib/rpc-client";
+import { getRpcBaseUrl, isMainnetConfigured } from "@/lib/rpc-client";
 import { normalizeHex64 } from "@/lib/rpc-types";
 import type { NetworkId } from "@/lib/rpc-types";
 
@@ -18,8 +18,6 @@ function parseNetwork(v: string | null): NetworkId | null {
 function downloadRpcBase(network: NetworkId): string {
   const override = process.env.BOING_BLOB_DOWNLOAD_RPC?.trim().replace(/\/$/, "");
   if (override) return override;
-  // Bypass public gateway 6 MiB cap — hit the producing validator / Fly origin directly.
-  if (network === "testnet") return HOSTED_TESTNET_RPC_FALLBACKS[0];
   return getRpcBaseUrl(network);
 }
 

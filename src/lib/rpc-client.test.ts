@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { getTestnetRpcCandidates, HOSTED_TESTNET_RPC_FALLBACKS, rpcBatchCall } from "./rpc-client";
+import { getTestnetRpcCandidates, rpcBatchCall } from "./rpc-client";
 
 describe("getTestnetRpcCandidates", () => {
   const prevPrimary = process.env.NEXT_PUBLIC_TESTNET_RPC;
@@ -13,19 +13,21 @@ describe("getTestnetRpcCandidates", () => {
     else process.env.NEXT_PUBLIC_TESTNET_RPC_FALLBACKS = prevFallbacks;
   });
 
-  it("includes the public hostname then hosted Fly backends", () => {
+  it("only tries configured origins and deduplicates them", () => {
     delete process.env.NEXT_PUBLIC_TESTNET_RPC;
     delete process.env.NEXT_PUBLIC_TESTNET_RPC_FALLBACKS;
-    expect(getTestnetRpcCandidates()).toEqual([
-      "https://testnet-rpc.boing.network",
-      ...HOSTED_TESTNET_RPC_FALLBACKS,
-    ]);
+    expect(getTestnetRpcCandidates()).toEqual(["https://testnet-rpc.boing.network"]);
+    process.env.NEXT_PUBLIC_TESTNET_RPC_FALLBACKS = "https://testnet-rpc.boing.network/,https://rpc.example/";
+    expect(getTestnetRpcCandidates()).toEqual(["https://testnet-rpc.boing.network", "https://rpc.example"]);
   });
 
-  it("dedupes when the primary is already a Fly origin", () => {
-    process.env.NEXT_PUBLIC_TESTNET_RPC = "https://boing-testnet-1.fly.dev/";
-    delete process.env.NEXT_PUBLIC_TESTNET_RPC_FALLBACKS;
-    expect(getTestnetRpcCandidates()).toEqual([...HOSTED_TESTNET_RPC_FALLBACKS]);
+  it("prefers the server-only RPC", () => {
+    vi.stubEnv("BOING_SERVER_TESTNET_RPC", "http://gateway.test/");
+    try {
+      expect(getTestnetRpcCandidates()[0]).toBe("http://gateway.test");
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("chunks rpcBatchCall > 32 requests and preserves ordered results", async () => {

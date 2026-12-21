@@ -41,7 +41,7 @@ export function createServerBoingClient(network: NetworkId, baseUrl?: string) {
 }
 
 /**
- * Prefer the configured primary RPC, then testnet Fly fallbacks when the public
+ * Prefer the configured primary RPC, then configured testnet fallbacks when the public
  * gateway is blocked or unreachable (e.g. Cloudflare challenge, 5xx, timeout).
  * Protocol rejections and 429 rate limits propagate immediately without pointless retries.
  */

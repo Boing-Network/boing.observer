@@ -17,13 +17,12 @@ export type OffchainTokenMetadata = {
   verified: boolean;
 };
 
-const DEFAULT_URL_TEMPLATES = [
-  "https://pub-fdf80a26d0d54acd86aa835377381ea3.r2.dev/metadata/{hash}.json",
-  "https://pub-fdf80a26d0d54acd86aa835377381ea3.r2.dev/{hash}.json",
-  "https://boing-api-prod.nico-chikuji.workers.dev/api/r2/file/metadata%2F{hash}.json",
-  // No IPFS templates: `description_hash` is a BLAKE3 digest, not a CID, so `/ipfs/{hash}` never resolves
-  // (and cloudflare-ipfs.com was retired).
-];
+const PUBLIC_MEDIA = "https://api.boing.finance/api/r2/file";
+const LEGACY_MEDIA = "https://pub-fdf80a26d0d54acd86aa835377381ea3.r2.dev/";
+
+function publicMedia(url: string | null): string | null {
+  return url?.startsWith(LEGACY_MEDIA) ? PUBLIC_MEDIA + "/" + url.slice(LEGACY_MEDIA.length) : url;
+}
 
 /**
  * Operators can set `TOKEN_METADATA_ALLOW_UNVERIFIED=1` to accept metadata whose bytes do not hash to the
@@ -60,7 +59,8 @@ function metadataUrlTemplates(): string[] {
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);
-  return [...extra, ...DEFAULT_URL_TEMPLATES];
+  const base = (process.env.BOING_MEDIA_BASE_URL?.trim() || PUBLIC_MEDIA).replace(/\/+$/, "");
+  return extra.length ? extra : [base + "/metadata/{hash}.json", base + "/{hash}.json"];
 }
 
 function looksLikeJsonObject(text: string): boolean {
@@ -83,14 +83,15 @@ export async function resolveOffchainTokenMetadata(
   const fetchImpl = options?.fetchImpl ?? fetch;
   const timeoutMs = options?.timeoutMs ?? 4_000;
   const templates = metadataUrlTemplates();
+  const signal = AbortSignal.timeout(timeoutMs);
 
   for (const tmpl of templates) {
     const url = tmpl.replaceAll("{hash}", hash);
     try {
       const res = await fetchImpl(url, {
         headers: METADATA_FETCH_HEADERS,
-        signal: AbortSignal.timeout(timeoutMs),
-        redirect: "follow",
+        signal,
+        redirect: "error",
       });
       if (!res.ok) continue;
       const contentType = (res.headers.get("content-type") ?? "").toLowerCase();
@@ -110,8 +111,10 @@ export async function resolveOffchainTokenMetadata(
       );
       const display = parseAssetDisplayMetadata(text);
       return {
-        imageUrl: imageUrl ?? display.imageUrl,
-        metadataUrl: url,
+        imageUrl: publicMedia(imageUrl ?? display.imageUrl ?? null),
+        metadataUrl: process.env.BOING_MEDIA_BASE_URL && url.startsWith(process.env.BOING_MEDIA_BASE_URL)
+          ? PUBLIC_MEDIA + url.slice(process.env.BOING_MEDIA_BASE_URL.length)
+          : url,
         displayName: display.displayName,
         displaySymbol: display.displaySymbol,
         description: display.description,
