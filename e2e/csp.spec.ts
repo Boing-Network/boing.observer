@@ -69,8 +69,9 @@ test.describe("no CSP violations in the browser", () => {
       const w = await watchViolations(page);
       await page.goto(path);
       await expect(page.locator("#main-content")).toBeVisible();
-      // Hydration proof: the mobile/desktop header search is interactive only after React attaches handlers.
-      await page.waitForLoadState("networkidle");
+      // The collaboration link mounts in useEffect. Live token and pool pages
+      // keep polling, so an idle network is not a reliable sign of hydration.
+      await expect(page.getByRole("note", { name: "Collaboration" }).locator('a[href^="mailto:"]')).toBeVisible();
       expect(await w.violations()).toEqual([]);
       expect(w.consoleCsp).toEqual([]);
     });

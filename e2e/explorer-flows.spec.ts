@@ -226,7 +226,7 @@ test.describe("Explorer account & transaction flows", () => {
 
     await page.goto("/");
     await expect(page.getByText(/Circulating schedule is external/i)).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByText(/42/)).toBeVisible();
+    await expect(page.getByText("42 (at #5)", { exact: true })).toBeVisible();
 
     await page.goto("/qa");
     await expect(page.getByText("2.5 BOING", { exact: true })).toBeVisible({ timeout: 20_000 });
