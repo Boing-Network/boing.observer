@@ -135,10 +135,12 @@ test.describe("Explorer account & transaction flows", () => {
 
     const input = page.getByRole("main").getByTestId("explorer-search-input");
     await expect(input).toBeVisible();
+    // Polling widgets can also show a 429. Assert the alert beside the search form.
+    const searchAlert = page.getByRole("main").locator('form[role="search"] + [role="alert"]');
     await input.fill("ab.boing");
     await input.press("Enter");
     await expect(
-      page.getByRole("main").locator('[role="alert"]').filter({ hasText: /Names are 3-32 characters/i }),
+      searchAlert.filter({ hasText: /Names are 3-32 characters/i }),
     ).toBeVisible();
     expect(new URL(page.url()).pathname).toBe("/");
 
@@ -154,7 +156,7 @@ test.describe("Explorer account & transaction flows", () => {
     await input.fill("a".repeat(64));
     await input.press("Enter");
     await expect(
-      page.getByRole("main").locator('[role="alert"]').filter({ hasText: /rate-limited|Too many requests|Try again/i }),
+      searchAlert.filter({ hasText: /rate-limited|Too many requests|Try again/i }),
     ).toBeVisible({ timeout: 10_000 });
     expect(new URL(page.url()).pathname).toBe("/");
   });
