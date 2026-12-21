@@ -48,7 +48,7 @@
     "sharp": "0.35.5",
     "tailwindcss": "^3.4.15",
     "typescript": "^5.7.2",
-    "vite": "7.3.7",
+    "vite": "7.3.8",
     "vitest": "^5.0.5",
     "wrangler": "^4.151.0"
   },
@@ -62,7 +62,7 @@
     "undici": "7.30.1",
     "postcss": "$postcss",
     "vite": {
-      ".": "7.3.7",
+      ".": "7.3.8",
       "esbuild": "0.28.2"
     },
     "sharp": "0.35.5",
@@ -76,6 +76,10 @@
     "brace-expansion@^5.0.0": "5.0.12",
     "proxy-addr": "2.0.8",
     "qs": "6.16.1",
-    "postcss-selector-parser": "^7.1.6"
+    "postcss-selector-parser": "^7.1.6",
+    "terser": "5.51.3",
+    "flat-cache": "4.0.1",
+    "semver@6": "6.3.2",
+    "semver@7": "7.8.6"
   }
 }
