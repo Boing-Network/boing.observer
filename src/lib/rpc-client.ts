@@ -13,11 +13,6 @@ import type { JsonRpcRequest, JsonRpcResponse, JsonRpcSuccess, NetworkId } from 
 
 const PUBLIC_TESTNET_RPC = "https://testnet-rpc.boing.network";
 
-/** Hosted Fly origins used when the public hostname (or tunnel) is down. */
-export const HOSTED_TESTNET_RPC_FALLBACKS = [
-  "https://boing-testnet-1.fly.dev",
-] as const;
-
 const RPC_RETRY_DELAY_MS = 600;
 const MAX_RETRY_AFTER_WAIT_MS = 2_500;
 
@@ -290,7 +285,8 @@ function stripSlash(url: string): string {
 }
 
 export function getConfiguredRpcUrls() {
-  const testnet = process.env.NEXT_PUBLIC_TESTNET_RPC || PUBLIC_TESTNET_RPC;
+  const internal = typeof window === "undefined" ? process.env.BOING_SERVER_TESTNET_RPC?.trim() : "";
+  const testnet = internal || process.env.NEXT_PUBLIC_TESTNET_RPC || PUBLIC_TESTNET_RPC;
   const mainnet = process.env.NEXT_PUBLIC_MAINNET_RPC || "";
 
   return {
@@ -300,8 +296,7 @@ export function getConfiguredRpcUrls() {
 }
 
 /**
- * Testnet RPC origins to try in order: configured primary, optional env fallbacks,
- * then the hosted Fly cluster. Deduped. Used by the same-origin proxy.
+ * Testnet RPC origins to try in order: configured primary and optional explicit fallbacks. Deduped. Used by the same-origin proxy.
  */
 export function getTestnetRpcCandidates(): string[] {
   const primary = getConfiguredRpcUrls().testnet;
@@ -311,7 +306,7 @@ export function getTestnetRpcCandidates(): string[] {
     .filter(Boolean);
   const seen = new Set<string>();
   const out: string[] = [];
-  for (const url of [primary, ...extra, ...HOSTED_TESTNET_RPC_FALLBACKS]) {
+  for (const url of [primary, ...extra]) {
     if (!url || seen.has(url)) continue;
     seen.add(url);
     out.push(url);

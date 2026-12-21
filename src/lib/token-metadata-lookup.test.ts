@@ -44,6 +44,21 @@ describe("resolveOffchainTokenMetadata", () => {
     expect(headers.get("User-Agent") ?? "").toMatch(/BoingObserver/);
   });
 
+  it("fetches verified media privately and only returns public Finance links", async () => {
+    vi.stubEnv("BOING_MEDIA_BASE_URL", "http://media.test/api/r2/file");
+    const body = JSON.stringify({ image: "https://pub-fdf80a26d0d54acd86aa835377381ea3.r2.dev/uploads/test.png" });
+    const hash = metadataContentHashHex(body);
+    const mock = vi.fn(async () => new Response(body));
+    try {
+      const result = await resolveOffchainTokenMetadata(hash, { fetchImpl: mock });
+      expect(mock).toHaveBeenCalledWith("http://media.test/api/r2/file/metadata/" + hash + ".json", expect.anything());
+      expect(result?.metadataUrl).toBe("https://api.boing.finance/api/r2/file/metadata/" + hash + ".json");
+      expect(result?.imageUrl).toBe("https://api.boing.finance/api/r2/file/uploads/test.png");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("skips HTML SPA fallbacks", async () => {
     const fetchImpl = vi.fn(async () => {
       return new Response("<!DOCTYPE html><html><body>app</body></html>", {

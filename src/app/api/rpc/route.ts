@@ -371,7 +371,7 @@ async function forwardToUpstream(upstreamBases: string[], serialized: string, re
       if (!upstream.ok) {
         const edgeHint =
           upstream.status === 530 || /\b1033\b/i.test(text)
-            ? " Public hostname did not reach a hosted node—verify Fly backends and the RPC gateway."
+            ? " Public hostname did not reach a hosted node—verify the configured RPC gateway."
             : looksLikeCfChallenge || upstream.status === 403
               ? " Public hostname returned a Cloudflare challenge—Bot Fight Mode must stay off for JSON-RPC clients."
               : "";
@@ -466,7 +466,7 @@ async function forwardToUpstream(upstreamBases: string[], serialized: string, re
 
   const tunnelHint =
     lastStatus === 530 || /\b1033\b/i.test(lastText)
-      ? " Public hostname did not reach a hosted node—verify Fly backends and the RPC gateway."
+      ? " Public hostname did not reach a hosted node—verify the configured RPC gateway."
       : "";
   const body = {
     jsonrpc: "2.0",

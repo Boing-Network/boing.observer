@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { HOSTED_TESTNET_RPC_FALLBACKS, getRpcBaseUrl, isMainnetConfigured } from "@/lib/rpc-client";
+import { getRpcBaseUrl, isMainnetConfigured } from "@/lib/rpc-client";
 import { readJsonSafe } from "@/lib/safe-json";
 import {
   isAccountHex,
@@ -28,8 +28,6 @@ function parseNetwork(v: unknown): NetworkId | null {
 function voteRpcUrl(network: NetworkId): string {
   const override = process.env.BOING_QA_VOTE_RPC?.trim().replace(/\/$/, "");
   if (override) return override;
-  // Pool state is in-memory on the producing validator. Do not fail over to a full node.
-  if (network === "testnet") return HOSTED_TESTNET_RPC_FALLBACKS[0];
   return getRpcBaseUrl(network);
 }
 
