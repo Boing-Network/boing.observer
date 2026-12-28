@@ -5,8 +5,6 @@ import { useEffect, useState } from "react";
 import { CopyButton } from "@/components/copy-button";
 import { explorerAssetHref } from "@/lib/explorer-href";
 import {
-  FINANCE_LINKED_PROJECT_URL,
-  FRESHMINT_URL,
   LINKED_NFT_TOKEN_DOC_URL,
   WALLET_URL,
 } from "@/lib/constants";
@@ -106,27 +104,7 @@ export function LinkedCompanionsSection({
           Linked tokens &amp; collections
         </h2>
         <p className="text-xs text-[var(--text-muted)] leading-relaxed">
-          Officially linked NFT collections and coins for this address. View only here — create or
-          change links on{" "}
-          <a
-            href={FINANCE_LINKED_PROJECT_URL}
-            className="text-network-cyan hover:underline"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Boing Finance
-          </a>
-          {" "}
-          or{" "}
-          <a
-            href={FRESHMINT_URL}
-            className="text-network-cyan hover:underline"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            FreshMint
-          </a>
-          . Wallet:{" "}
+          NFT collections and coins linked to this address in the on-chain registry. A link does not certify an asset’s safety. Wallet:{" "}
           <a
             href={WALLET_URL}
             className="text-network-cyan hover:underline"

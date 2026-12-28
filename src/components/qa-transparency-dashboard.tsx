@@ -385,13 +385,11 @@ export function QaTransparencyDashboard() {
                 <span className="font-mono text-network-cyan">{config.pending_count}</span> pending · cap{" "}
                 <span className="font-mono">{config.max_pending_items}</span> /{" "}
                 <span className="font-mono">{config.max_pending_per_deployer}</span> per deployer · window{" "}
-                <span className="font-mono">{formatDuration(config.review_window_secs)}</span>
-                {typeof config.review_window_blocks === "number" ? (
-                  <>
-                    {" "}
-                    (<span className="font-mono">{config.review_window_blocks.toLocaleString()}</span> blocks)
-                  </>
-                ) : null}
+                <span className="font-mono">
+                  {typeof config.review_window_blocks === "number" && config.review_window_blocks > 0
+                    ? `${config.review_window_blocks.toLocaleString()} blocks`
+                    : formatDuration(config.review_window_secs)}
+                </span>
                 {config.source ? (
                   <>
                     {" "}

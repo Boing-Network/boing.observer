@@ -335,8 +335,8 @@ export default function QaGateRulesPage() {
           {BRAND.reduceMalicious} Reviewers look for phishing, rug-pulls, malware, impersonation, deceptive naming,
           Ponzi patterns, and spam. Meme and experimental work are not rejected as a class. Anyone with a 32-byte
           account may vote Allow, Reject, or Abstain on the public testnet. The deployer cannot vote on their own item.
-          Counted votes are Allow and Reject; two thirds of those decide after quorum. The default when the 7-day window
-          expires is <strong className="text-[var(--text-primary)]">reject</strong>. The decision stays on the Quality
+          Allow and Reject count toward quorum. The public testnet sets a minimum of two votes and requires a two-thirds majority for a decision. Abstentions do not count. If the 300-block review window
+          expires without a decision, the result is <strong className="text-[var(--text-primary)]">reject</strong>. The decision stays on the Quality
           Gate page.
         </p>
       </section>
