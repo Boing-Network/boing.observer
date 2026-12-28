@@ -100,7 +100,7 @@ export default function FaucetPage() {
         <h1 className="page-title font-display">Testnet faucet helper</h1>
         <TestnetStatus />
         <p className="mt-2 text-[var(--text-secondary)]">
-          Request testnet BOING (once per 60 seconds per account). The canonical faucet is the{" "}
+          The public faucet provides 20 testnet BOING per address every 24 hours, with up to three regular claims per IP address in that period. Testnet tokens have no monetary value. The canonical faucet is the{" "}
           <a href={NETWORK_FAUCET_URL} target="_blank" rel="noopener noreferrer" className="text-network-cyan hover:underline">
             public faucet
           </a>{" "}

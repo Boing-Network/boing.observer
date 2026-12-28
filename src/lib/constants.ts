@@ -14,10 +14,8 @@ export const WALLET_URL = "https://boing.express";
 export const FINANCE_URL = "https://boing.finance";
 
 /** Linked NFT↔token project hub on boing.finance (write / claim / register). */
-export const FINANCE_LINKED_PROJECT_URL = `${FINANCE_URL}/linked-project`;
 
 /** FreshMint marketplace (collection linked-token write surface). */
-export const FRESHMINT_URL = "https://fresh-mint-marketplace.vercel.app";
 
 /**
  * GitHub `owner/repo` where `main` contains `docs/` (RPC spec, canonical QA JSON, alignment docs).
