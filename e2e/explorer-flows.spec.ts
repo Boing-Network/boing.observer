@@ -9,7 +9,7 @@ test.describe("Explorer account & transaction flows", () => {
   test("invalid transaction id shows validation error", async ({ page }) => {
     await page.goto("/tx/not-valid-hex");
     await expect(
-      page.locator('[role="alert"]').filter({ hasText: /Invalid transaction id/i }),
+      page.getByRole("main").getByRole("alert").filter({ hasText: /Invalid transaction id/i }),
     ).toBeVisible();
   });
 
@@ -23,12 +23,12 @@ test.describe("Explorer account & transaction flows", () => {
 
   test("invalid address shows validation error on account route", async ({ page }) => {
     await page.goto("/account/0xdeadbeef");
-    await expect(page.locator('[role="alert"]').filter({ hasText: /Invalid address/i })).toBeVisible();
+    await expect(page.getByRole("main").getByRole("alert").filter({ hasText: /Invalid address/i })).toBeVisible();
   });
 
   test("invalid address shows validation error on asset route", async ({ page }) => {
     await page.goto("/asset/0xdeadbeef");
-    await expect(page.locator('[role="alert"]').filter({ hasText: /Invalid address/i })).toBeVisible();
+    await expect(page.getByRole("main").getByRole("alert").filter({ hasText: /Invalid address/i })).toBeVisible();
   });
 
   test("testnet faucet account page loads contract hints section", async ({ page }) => {
