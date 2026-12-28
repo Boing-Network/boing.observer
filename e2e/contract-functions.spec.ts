@@ -3,9 +3,8 @@ import { expect, test } from "@playwright/test";
 /**
  * Contract pages list every function the contract can perform.
  * - Mocked test (always on): renders the interface API response.
- * - Live tests: OBSERVER_CONTRACTS_LIVE=1 (+ PLAYWRIGHT_BASE_URL=https://boing.observer). Screenshots: CONTRACT_SHOTS=<dir>.
+ * - Live tests run alongside the mocked cases. Optional screenshots: CONTRACT_SHOTS=<dir>.
  */
-const LIVE = process.env.OBSERVER_CONTRACTS_LIVE === "1";
 const SHOTS = process.env.CONTRACT_SHOTS;
 
 const CONTRACTS = [
@@ -16,7 +15,6 @@ const CONTRACTS = [
 ];
 
 test.describe("contract functions (mocked API)", () => {
-  test.skip(LIVE, "live run");
   test("unknown selectors and named functions render", async ({ page }) => {
     await page.route("**/api/contract/interface**", (route) =>
       route.fulfill({
@@ -118,24 +116,27 @@ test.describe("contract functions (mocked API)", () => {
 });
 
 test.describe("contract functions (live testnet)", () => {
-  test.skip(!LIVE, "set OBSERVER_CONTRACTS_LIVE=1");
-  test.use({ viewport: { width: 1280, height: 900 } });
+  test.describe.configure({ mode: "default", timeout: 90_000 });
+  test.use({ baseURL: process.env.OBSERVER_LIVE_BASE_URL ?? "https://boing.observer", viewport: { width: 1280, height: 900 } });
   for (const c of CONTRACTS) {
     test(c.slug, async ({ page }) => {
       await page.goto(`/${c.path}/${c.id}?network=testnet`);
-      const tech = page.getByTestId("technical-details");
-      if (await tech.count()) {
-        await tech.locator("summary").click();
-      }
       const section = page.getByTestId("contract-functions");
+      // The token component loads dynamically inside a collapsed disclosure.
+      await expect(section).toBeAttached({ timeout: 30_000 });
+      if (c.path === "asset") {
+        await page.getByTestId("technical-details").locator("summary").click();
+      }
       await expect(section).toBeVisible({ timeout: 60_000 });
       await expect(section.getByTestId("contract-interface-label")).toHaveText(c.label);
       const names = await section.getByTestId("contract-fn-name").allTextContents();
       expect(names.map((n) => n.split("(")[0])).toEqual(c.fns);
       await expect(section.getByTestId("contract-code-info")).toContainText(`${c.selectors} dispatch selector`);
-      // Interface published on-chain by the deployer (hash + deployer verified) and exact code via boing_getContractCode.
-      await expect(section.getByTestId("published-by-deployer-badge")).toBeVisible();
-      await expect(section.getByTestId("contract-interface-source")).toContainText("published on-chain by the contract deployer");
+      // These four interfaces were published in the overwriteable v1 registry.
+      // Their known IDs are canonical, but only a verified v2 record merits the badge.
+      await expect(section.getByTestId("published-by-deployer-badge")).toHaveCount(0);
+      await expect(section.getByTestId("contract-interface-source")).toContainText("Canonical deployment");
+      await expect(section).toContainText("Published in interface registry v1");
       await expect(section.getByTestId("contract-code-hash")).toBeVisible();
       if (c.slug === "usdc-token") {
         await section.getByTestId("contract-fn-toggle-allowance").click();

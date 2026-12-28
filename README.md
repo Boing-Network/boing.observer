@@ -73,7 +73,7 @@ npm run lint
 npm run typecheck
 npm test
 npm run build
-npm run test:e2e   # Playwright, mocked RPC; build first
+npm run test:e2e   # Playwright with local fixtures and live testnet checks. Build first.
 ```
 
 (`--legacy-peer-deps` is required because the Cloudflare adapter’s peer range can lag the Next 15 line we actually run.)

@@ -34,8 +34,9 @@ dashboard, and secrets with `wrangler secret put`. `NEXT_PUBLIC_*` values are in
 | `TOKEN_METADATA_GATEWAY_URLS` | server | Extra comma-separated gateway templates with a `{hash}` placeholder for off-chain token metadata |
 | `TOKEN_METADATA_ALLOW_UNVERIFIED` | server | `1` accepts metadata whose bytes do not BLAKE3-hash to the on-chain `description_hash` (legacy uploads). Off by default: unmatched bodies are ignored |
 
-Test-only (Playwright): `PLAYWRIGHT_BASE_URL`, `PLAYWRIGHT_CHROMIUM_EXECUTABLE` (optional path to Chromium / `chrome-headless-shell`), `OBSERVER_CONTRACTS_LIVE=1`, `OBSERVER_NAMES_LIVE=1` (run the live testnet
-specs), `CONTRACT_SHOTS=1`, `NAMES_SHOTS=1` (screenshots), `CI`.
+Test-only (Playwright): `PLAYWRIGHT_BASE_URL`, `PLAYWRIGHT_CHROMIUM_EXECUTABLE` (optional path to Chromium / `chrome-headless-shell`), `OBSERVER_LIVE_BASE_URL` (defaults to `https://boing.observer`), `CONTRACT_SHOTS` and `NAMES_SHOTS` (screenshot directories), `CI`.
+
+The four contract and three name checks run on every browser pass. They read real testnet data through the deployed explorer, including a read-only allowance simulation. They do not submit transactions. To check a candidate explorer with its own testnet connection, set `OBSERVER_LIVE_BASE_URL` to that origin. The other cases use the local build or `PLAYWRIGHT_BASE_URL`. Run just the live checks with `npm run test:e2e -- --grep "live testnet" --workers=1`.
 
 ## Scripts and commands
 
@@ -46,7 +47,7 @@ specs), `CONTRACT_SHOTS=1`, `NAMES_SHOTS=1` (screenshots), `CI`.
 | `npm run typecheck` | `tsc --noEmit` (tests excluded) |
 | `npm test` / `npm run test:watch` | Vitest unit tests (`src/**/*.test.ts(x)`) |
 | `npm run build` / `npm start` | Production build / server |
-| `npm run test:e2e` | Playwright; runs against `npm run start` on 127.0.0.1:3000 with mocked RPC (`e2e/fixtures/rpc-mock.ts`). Build first |
+| `npm run test:e2e` | Playwright with local fixtures and seven live testnet cases. Build first |
 | `npm run preview` | OpenNext build running in the Workers runtime |
 | `npm run deploy` / `npm run upload` | OpenNext build + `wrangler deploy` / version upload |
 | `npm run sync:chain-metadata` | Refresh `src/data/chain-metadata.json` from a sibling `boing.network` checkout (`git show main:docs/chain-metadata.json`), else GitHub raw; accepts a path or URL; refuses unknown `schema_version`. Review the diff, then run unit tests |
