@@ -249,3 +249,25 @@ the banner lags the API. Re-run `npm audit` after any dependency change.
 Observer serves normal variable WOFF2 faces for [Comfortaa](https://fontsource.org/fonts/comfortaa) and [JetBrains Mono](https://fontsource.org/fonts/jetbrains-mono) from its own origin. The checked-in files come from the 6.0.1 releases of the two @fontsource-variable packages. Each family includes its SIL Open Font License. Builds need no font download.
 
 For an update, copy the normal weight files and licenses into a new version directory under public/fonts. Preserve the Unicode ranges from each package’s wght.css in src/app/fonts.css. Update the Latin preload paths in src/app/layout.tsx and run the font browser test. Versioned files are cached for one year.
+
+## Rolling a self-hosted Observer release
+
+Use this procedure on a Linux Docker host where the relay targets loopback port 3000 in a dedicated, network-isolated container. Keep that container running as the network anchor and original fallback. Renaming a container does not move an existing relay connection. Stopping the anchor interrupts the relay.
+
+The host needs Docker, nsenter, flock, ip and iptables with loopback NAT support. Use a trusted operator account with namespace access. Keep the scripts together outside the app container, with a private persistent state directory and server-only environment file. The anchor must use network mode none, have only loopback, and expose its original Next.js server on all loopback addresses. Use the same restricted application image layout, with Node and Next.js under /app and a non-root node user.
+
+Set OBSERVER_ANCHOR, OBSERVER_STATE and OBSERVER_ENV_FILE in the host environment. Keep actual values and deployment credentials outside the repository. Use a fresh release name and a free port, alternating 3101 and 3102.
+
+    sh scripts/observer-rollout.sh status
+    sh scripts/observer-stage.sh observer-release-a 3101 "$IMAGE"
+    sh scripts/observer-rollout.sh activate observer-release-a
+
+Stage from a tested local image. Run continuous probes through the public origin before, during and after activation. Check the new build ID, static assets and read-only testnet RPC. Keep previously served immutable Next.js chunks available for clients with older HTML.
+
+Activation checks the app, JavaScript and chain ID, switches only new loopback connections in the pinned namespace and repeats the check through port 3000. A failed post-check restores the previous route. No HTTP request is replayed. Keep the previous container running through the rollback window. Existing keep-alive connections can finish on the previous release. To roll back, activate its name or the original anchor name. Retire only a non-active slot after checking for remaining connections and preserving any needed assets. Never stop the anchor to roll the application.
+
+The route belongs to the network namespace. After recreating the namespace, start the anchor and its relay first. Ensure the saved release shares that namespace and is healthy, then run the following from the host startup procedure.
+
+    sh scripts/observer-rollout.sh restore
+
+If the route is absent, the anchor serves its original build. Cold host restarts, relay failures and application crashes are separate from planned application cutovers.
