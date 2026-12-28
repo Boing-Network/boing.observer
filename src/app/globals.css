@@ -51,6 +51,8 @@
   --overlay-from: rgba(4, 8, 20, 0.55);
   --overlay-mid: rgba(4, 8, 20, 0.32);
   --overlay-light: rgba(4, 8, 20, 0.12);
+  --font-comfortaa: "Comfortaa Variable";
+  --font-jetbrains-mono: "JetBrains Mono Variable";
   --font-sans: var(--font-comfortaa), system-ui, sans-serif;
 }
 

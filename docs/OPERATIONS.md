@@ -244,3 +244,8 @@ Then open `/`, `/tx/<id>`, `/tools/account-proof`, `/tools/node-health`, `/about
 Check with `gh api repos/Boing-Network/boing.observer/dependabot/alerts?state=open`. After the `optimize/observer-2` fixes
 (vite 7.3.7, glob 10.5.0 override) the API reported 0 open alerts (100 fixed) while the repo banner still showed 6 for a while;
 the banner lags the API. Re-run `npm audit` after any dependency change.
+## Self-hosted fonts
+
+Observer serves normal variable WOFF2 faces for [Comfortaa](https://fontsource.org/fonts/comfortaa) and [JetBrains Mono](https://fontsource.org/fonts/jetbrains-mono) from its own origin. The checked-in files come from the 6.0.1 releases of the two @fontsource-variable packages. Each family includes its SIL Open Font License. Builds need no font download.
+
+For an update, copy the normal weight files and licenses into a new version directory under public/fonts. Preserve the Unicode ranges from each package’s wght.css in src/app/fonts.css. Update the Latin preload paths in src/app/layout.tsx and run the font browser test. Versioned files are cached for one year.

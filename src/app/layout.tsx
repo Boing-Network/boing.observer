@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Comfortaa, JetBrains_Mono } from "next/font/google";
+import "./fonts.css";
 import "./globals.css";
 import { NetworkProvider } from "@/context/network-context";
 import { AppEngraveBackground } from "@/components/app-engrave-background";
@@ -19,20 +19,6 @@ import { TestnetStatus } from "@/components/testnet-status";
 // would lose hydration under `script-src 'nonce-...' 'strict-dynamic'`. Cost: SSR on each page request and no CDN
 // caching of HTML (static assets under /_next/static stay immutable-cached).
 export const dynamic = "force-dynamic";
-
-const comfortaa = Comfortaa({
-  subsets: ["latin"],
-  weight: ["300", "400", "500", "600", "700"],
-  variable: "--font-comfortaa",
-  display: "swap",
-});
-
-const jetbrainsMono = JetBrains_Mono({
-  subsets: ["latin"],
-  weight: ["400", "500", "600"],
-  variable: "--font-jetbrains-mono",
-  display: "swap",
-});
 
 // Verification codes from Google Search Console, Bing Webmaster Tools, etc.
 // Set in env: NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION, NEXT_PUBLIC_BING_SITE_VERIFICATION
@@ -156,7 +142,11 @@ export default function RootLayout({
   };
 
   return (
-    <html lang="en" className={`min-h-full font-sans ${comfortaa.variable} ${jetbrainsMono.variable}`}>
+    <html lang="en" className="min-h-full font-sans">
+      <head>
+        <link rel="preload" href="/fonts/6.0.1/comfortaa/comfortaa-latin-wght-normal.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
+        <link rel="preload" href="/fonts/6.0.1/jetbrains-mono/jetbrains-mono-latin-wght-normal.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
+      </head>
       <body className="app-page-canvas min-h-full antialiased">
         <script
           type="application/ld+json"
