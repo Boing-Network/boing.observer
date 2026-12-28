@@ -2,15 +2,14 @@ import { expect, test } from "@playwright/test";
 
 /**
  * `.boing` names against the live testnet (dexdeployer.boing is registered there).
- * Opt-in: OBSERVER_NAMES_LIVE=1. Screenshots: NAMES_SHOTS=<dir> → after-14-observer-*.png.
+ * Optional screenshots: NAMES_SHOTS=<dir> → after-14-observer-*.png.
  */
-const LIVE = process.env.OBSERVER_NAMES_LIVE === "1";
 const SHOTS = process.env.NAMES_SHOTS;
 const DEPLOYER = "8079f30559c02c5fe087c9ad1bc3b751a29de35992f3f8431734243e825f696e";
 
 test.describe("boing names (live testnet)", () => {
-  test.skip(!LIVE, "set OBSERVER_NAMES_LIVE=1");
-  test.use({ viewport: { width: 1280, height: 900 } });
+  test.describe.configure({ mode: "default" });
+  test.use({ baseURL: process.env.OBSERVER_LIVE_BASE_URL ?? "https://boing.observer", viewport: { width: 1280, height: 900 } });
 
   test("search by name opens /name/<label> with owner and target", async ({ page }) => {
     await page.goto("/?network=testnet");

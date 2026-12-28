@@ -121,7 +121,7 @@ Worker (`boing.network/workers/nft-owner-indexer`) behind `NFT_OWNER_INDEXER_URL
 2. `@opennextjs/cloudflare` currently pulls `@node-minify/core` -> `glob@10.x` (build-time only); pinned to 10.5.0 via
    `overrides`. Remove the override when upstream bumps it.
 3. Builder attestation UI, interface registry (see `docs/CONTRACT-FUNCTIONS.md`).
-4. Windows dev boxes that cannot reach `testnet-rpc.boing.network` (TLS) need a VPN/other network for live specs.
+4. Live specs require access to `https://boing.observer` or a testnet explorer set via `OBSERVER_LIVE_BASE_URL`.
 
 Resolved in `optimize/observer-4`: enforced nonce CSP (`nonce-enforce` default, `force-dynamic` root layout, `e2e/csp.spec.ts`), Workers Rate Limiting
 bindings in `wrangler.toml` (three buckets) with the in-memory limiter as fallback, `storage_tree_v2_activation_height` and `receipt_retention_blocks` read
@@ -139,7 +139,7 @@ limiting, Report-Only CSP, streaming size cap for gateway/blob bodies, `/asset` 
 ```bash
 npm ci --legacy-peer-deps
 npm run lint && npm run typecheck && npm test
-npm run build && npm run test:e2e        # live testnet specs are opt-in, see docs/OPERATIONS.md
+npm run build && npm run test:e2e        # includes read-only live testnet checks, see docs/OPERATIONS.md
 ```
 
 ## Cross-repo follow-ups
