@@ -17,6 +17,7 @@ export type FetchBlocksBatchOptions = {
   includeCode?: boolean;
   maxConcurrent?: number;
   maxHttpCalls?: number;
+  beforeChunk?: () => Promise<void>;
   onMissingBlock?: "omit" | "throw";
 };
 
@@ -144,6 +145,7 @@ export async function fetchBlocksByHeightsBatched(
         const i = nextIdx;
         nextIdx += 1;
         if (i >= chunks.length || budget.remaining <= 0) return;
+        await options.beforeChunk?.();
         results[i] = await fetchBatchChunkRecursive(
           client,
           chunks[i]!,

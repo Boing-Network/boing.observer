@@ -6,7 +6,7 @@
  * come from the node (`boing_getNetworkInfo` / `boing_health`), never from here.
  *
  * Refresh with `npm run sync:chain-metadata`; `chain-metadata.test.ts` fails when this app's constants drift
- * from the file, or (with a sibling boing.network checkout) when the vendored copy drifts from upstream.
+ * from the file, from the reviewed upstream pin or an explicit BOING_CHAIN_METADATA_PATH file.
  */
 import raw from "../data/chain-metadata.json";
 import type { NetworkId } from "./rpc-types";

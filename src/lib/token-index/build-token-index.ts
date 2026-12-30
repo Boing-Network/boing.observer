@@ -24,6 +24,15 @@ import type { TokenIndexAssetKind, TokenIndexJsonEntry, TokenIndexResult } from 
 
 export type { TokenIndexAssetKind, TokenIndexJsonEntry, TokenIndexResult } from "./types";
 
+// Each batch member consumes one RPC credit. Share the budget across overlapping scans.
+let nextChunk = 0;
+export async function paceIndexChunk() {
+  const now = Date.now();
+  const start = Math.max(now, nextChunk);
+  nextChunk = start + 500;
+  if (start > now) await new Promise((resolve) => setTimeout(resolve, start - now));
+}
+
 const MAX_OFFCHAIN_META_FETCHES_PER_BUILD = 8;
 
 type MutableEntry = {
@@ -200,7 +209,7 @@ export async function buildTokenIndexForHeightRange(
   const headHeight = info.head_height;
   const chainId = info.chain_id ?? null;
 
-  const maxConcurrent = Math.min(8, Math.max(1, options?.maxConcurrent ?? 4));
+  const maxConcurrent = Math.min(8, Math.max(1, options?.maxConcurrent ?? 1));
 
   const factory = await resolveNativeDexFactoryForExplorer(client);
   const dexOverridesRaw = buildNativeDexIntegrationOverridesFromProcessEnv();
@@ -216,6 +225,7 @@ export async function buildTokenIndexForHeightRange(
       includeCode: false,
       maxConcurrent,
       maxHttpCalls: 34,
+      beforeChunk: paceIndexChunk,
       onMissingBlock: "omit",
     }),
     factory
