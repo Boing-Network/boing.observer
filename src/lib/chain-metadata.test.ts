@@ -1,5 +1,5 @@
-import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
   NATIVE_CURRENCY,
@@ -68,10 +68,11 @@ describe("vendored chain-metadata.json", () => {
     expect(chainIdMatches("mainnet", 6914)).toBe(true);
   });
 
-  // Drift guard: only runs where a sibling boing.network checkout exists (local dev), skipped in CI.
-  const upstream = resolve(__dirname, "../../../boing.network/docs/chain-metadata.json");
-  it.skipIf(!existsSync(upstream))("matches the sibling boing.network checkout (run `npm run sync:chain-metadata`)", () => {
-    const upstreamJson = JSON.parse(readFileSync(upstream, "utf8")) as unknown;
-    expect(chainMetadata).toEqual(upstreamJson);
+  it("matches the reviewed boing.network metadata at ed72a9d0", () => {
+    // Update only after reviewing the upstream JSON with sync:chain-metadata.
+    const digest = createHash("sha256").update(JSON.stringify(chainMetadata)).digest("hex");
+    expect(digest).toBe("b0e29059a3065b82c9dbc7ee8dc4dc469f6bb0cbffcf7f78d75867ffc4de4a37");
+    const source = process.env.BOING_CHAIN_METADATA_PATH;
+    if (source) expect(chainMetadata).toEqual(JSON.parse(readFileSync(source, "utf8")));
   });
 });

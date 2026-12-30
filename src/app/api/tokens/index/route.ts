@@ -1,3 +1,4 @@
+import { scanWindow } from "@/lib/token-index/window-cache";
 import { NextRequest, NextResponse } from "next/server";
 import { rpcErrorHttpResponse } from "@/lib/api-rpc-error";
 import { defaultTokenIndexCacheTtlSeconds } from "@/lib/token-index/cache-logic";
@@ -64,6 +65,15 @@ export async function GET(req: NextRequest) {
   const toParam = req.nextUrl.searchParams.get("toHeight");
   const windowParam = req.nextUrl.searchParams.get("window");
 
+  const scan = () => loadIndex(network, refresh, fromParam, toParam, windowParam);
+  if (fromParam != null || toParam != null) return scan();
+  const depth = Number(windowParam ?? "512");
+  if (![128, 256, 512, 1024].includes(depth) || String(depth) !== (windowParam ?? "512")) return scan();
+  return scanWindow(network, depth, scan);
+}
+
+async function loadIndex(network: NetworkId, refresh: boolean, fromParam: string | null,
+  toParam: string | null, windowParam: string | null) {
   const ttlSeconds = defaultTokenIndexCacheTtlSeconds();
   const cacheBackend = resolveTokenIndexCacheDir() != null ? "file" : "none";
 
