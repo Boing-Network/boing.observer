@@ -18,7 +18,7 @@ const PUBLISH = [
 async function main() {
   const args = process.argv.slice(2).filter((a) => a !== "--");
   const outDir = args[0];
-  const rpcUrl = args[1] ?? "https://boing-testnet-1.fly.dev";
+  const rpcUrl = args[1] ?? "https://testnet-rpc.boing.network/";
   if (!outDir) throw new Error("usage: gen-published-interfaces.ts <outDir> [rpcUrl]");
   mkdirSync(outDir, { recursive: true });
   for (const addr of PUBLISH) {
