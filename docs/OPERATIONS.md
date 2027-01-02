@@ -10,16 +10,16 @@ dashboard, and secrets with `wrangler secret put`. `NEXT_PUBLIC_*` values are in
 | Variable | Scope | Purpose |
 |----------|-------|---------|
 | `NEXT_PUBLIC_TESTNET_RPC` | build | Testnet RPC (default `https://testnet-rpc.boing.network/`) |
-| `NEXT_PUBLIC_TESTNET_RPC_FALLBACKS` | build | Extra testnet origins (comma-separated); hosted Fly nodes are built-in fallbacks |
+| `NEXT_PUBLIC_TESTNET_RPC_FALLBACKS` | build | Optional extra testnet origins, comma-separated. No built-in fallback. |
 | `NEXT_PUBLIC_MAINNET_RPC` | build | Mainnet RPC. Leave unset until a distinct mainnet endpoint exists; never the testnet URL |
 | `NEXT_PUBLIC_BOING_PROTOCOL_DOCS_REPO` | build | `owner/repo` for doc links on `/qa` (default `Boing-Network/boing.network`) |
 | `NEXT_PUBLIC_BOING_LINKED_NFT_TOKEN_REGISTRY` (alias `BOING_LINKED_NFT_TOKEN_REGISTRY`) | build/server | Linked NFT/token registry AccountId override (testnet v2 default baked in) |
 | `NEXT_PUBLIC_BOING_BUILDER_ATTESTATION_REGISTRY` | build | Builder attestation registry AccountId (UI not shipped yet) |
 | `NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION`, `NEXT_PUBLIC_BING_SITE_VERIFICATION` | build | Search-console verification meta tags |
 | `BOING_OPERATOR_RPC_TOKEN` | **secret** | Validator `X-Boing-Operator` value; server-only, never `NEXT_PUBLIC_`. Used only as break-glass for blob download; `/api/qa/vote` never sends it |
-| `BOING_QA_VOTE_RPC` | server | Producing validator for `boing_qaPoolVote` (default `https://boing-testnet-1.fly.dev`) |
+| `BOING_QA_VOTE_RPC` | server | Optional validator for signed `boing_qaPoolVote` requests. Defaults to the network RPC. |
 | `BOING_BLOB_DOWNLOAD_TOKENS` | **secret** | Optional comma-separated operator override tokens for `GET /api/blob/download` (operator token also accepted). Primary path is Phase 34 wallet proof |
-| `BOING_BLOB_DOWNLOAD_RPC` | server | Origin for raw `GET /v1/media/blob?id=...` (default Fly `boing-testnet-1` only; bypasses the public gateway 6 MiB JSON cap) |
+| `BOING_BLOB_DOWNLOAD_RPC` | server | Optional server-side origin for raw blob downloads. Defaults to the network RPC. |
 | `NFT_OWNER_INDEXER_URL` (alias `BOING_NFT_OWNER_INDEXER_URL`) | server | Origin of the testnet NFT owner indexer Worker; enables `/api/account/nfts` |
 | `NFT_OWNER_INDEXER_URL_MAINNET` | server | Mainnet NFT owner indexer origin; unset = `/api/account/nfts?network=mainnet` returns 503 |
 | `BOING_OBSERVER_ALLOW_DEX_DIAGNOSTICS` | server | `1` returns DEX diagnostics on `/api/dex/*`; set as plain text, not secret |
@@ -129,8 +129,8 @@ Setup notes:
 
 - **Public gateway / `/api/rpc`:** both cap JSON responses at **6 MiB** and use `src/lib/safe-json.ts` so plain-text/HTML edge errors (e.g. Cloudflare `error code: 1101`) or truncated bodies never leak raw `SyntaxError` messages to the UI.
 - **Slim fetches & Worker subrequest bounds:** `boing_getBlockByHeight` / `ByHash` with `include_code=false` (third param; receipts still on when needed). Home recent blocks use `rpcBatchCall` (`<= 32` per POST); server routes (`account/history`, `tokens/index`, `asset/profile`) use `src/lib/batch-blocks.ts` (`<= 32` blocks per JSON-RPC batch POST, max 32–34 HTTP calls per invocation, binary-split fallback to isolate oversized blocks) so up to `1024`-block scans fit comfortably inside Cloudflare Workers' subrequest cap. Block/NFT pages selectively hydrate full calldata only when required.
-- **PutBlob raw bytes** stay off the JSON-RPC path. `GET /api/blob/download?network=&id=` streams from Fly-direct
-  (`BOING_BLOB_DOWNLOAD_RPC` or `HOSTED_TESTNET_RPC_FALLBACKS[0]` = `boing-testnet-1` only; **`boing-testnet-2` is retired**):
+- **PutBlob raw bytes** stay off the JSON-RPC path. `GET /api/blob/download?network=&id=` streams from
+  `BOING_BLOB_DOWNLOAD_RPC` when set, otherwise from the selected network RPC.
   1. **Phase 34 (primary):** wallet proof headers (`X-Boing-Blob-Downloader` / `Expires` / `Nonce` / `Signature`) for
      `meta.publisher` or ACL grantees (`GrantBlobDownload` / `RevokeBlobDownload`). ACL listing: `GET /api/blob/access` →
      `boing_getBlobAccess`.
